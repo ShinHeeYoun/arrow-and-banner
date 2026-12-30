@@ -56,7 +56,10 @@ export function updateMorale(state: BattleState, dt: number): void {
     if (squad.flankedThisTick) tacticalPenalty += MORALE_CONFIG.flankPenalty;
     if (squad.rearedThisTick) tacticalPenalty += MORALE_CONFIG.rearPenalty;
     if (squad.engagedCount >= 2) tacticalPenalty += MORALE_CONFIG.outnumberedPenalty;
-    if (state.armyLossesTriggered[squad.team]) tacticalPenalty += MORALE_CONFIG.armyLossesPenalty;
+    if (state.armyLossesTriggered[squad.team]) {
+      // Scale Army Losses penalty with maxMorale so even Lv.5 veterans break decisively
+      tacticalPenalty += Math.max(MORALE_CONFIG.armyLossesPenalty, squad.maxMorale * 0.92);
+    }
 
     // Nearby friendly routs (chain rout) & nearby friendly support
     let nearbyRoutCount = 0;

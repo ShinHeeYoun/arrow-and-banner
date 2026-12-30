@@ -85,7 +85,8 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
 
       if (bracedAntiCharge) {
         // Braced heavy infantry negates frontal cavalry charge and reflects recoil damage
-        const recoilDamage = dStats.defense * 2.2 * (defender.troops / defender.maxTroops);
+        const recoilDamage = dStats.defense * 2.4 * (defender.troops / defender.maxTroops);
+        defender.damageDealt += recoilDamage;
         pendingDamage.set(attacker.id, (pendingDamage.get(attacker.id) ?? 0) + recoilDamage);
         const list = pendingKillCredit.get(attacker.id) ?? [];
         list.push({ attacker: defender, damage: recoilDamage });
@@ -129,6 +130,34 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
     const list = pendingKillCredit.get(defender.id) ?? [];
     list.push({ attacker, damage: totalDmg });
     pendingKillCredit.set(defender.id, list);
+  }
+
+  // Pursuit casualties: active combatants colliding with routing/shattered enemies inflict one-sided pursuit damage
+  for (const pursuer of state.squads) {
+    if (!isActiveCombatant(pursuer)) continue;
+    const pStats = UNIT_STATS[pursuer.type];
+    const pLevelMult = 1 + (pursuer.level - 1) * LEVEL_BONUS_PER_LEVEL.attackMultiplier;
+    const pursuitMult = pursuer.type === 'cavalry' ? 2.4 : 1.35;
+
+    for (const fleeing of state.squads) {
+      if (
+        fleeing.team === pursuer.team ||
+        fleeing.troops <= 0 ||
+        fleeing.exitedArena ||
+        isActiveCombatant(fleeing)
+      ) {
+        continue;
+      }
+      if (distance(pursuer.position, fleeing.position) <= getEngagementDistance(pursuer, fleeing) + 14) {
+        const troopFactor = Math.max(0.3, Math.sqrt(pursuer.troops / pStats.maxTroops));
+        const pursuitDmg = pStats.attack * pLevelMult * troopFactor * pursuitMult * 2.1 * dt;
+        pursuer.damageDealt += pursuitDmg;
+        pendingDamage.set(fleeing.id, (pendingDamage.get(fleeing.id) ?? 0) + pursuitDmg);
+        const list = pendingKillCredit.get(fleeing.id) ?? [];
+        list.push({ attacker: pursuer, damage: pursuitDmg });
+        pendingKillCredit.set(fleeing.id, list);
+      }
+    }
   }
 
   for (const [targetId, dmg] of pendingDamage.entries()) {

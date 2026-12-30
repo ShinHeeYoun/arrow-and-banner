@@ -111,6 +111,7 @@ export interface BattleState {
   initialPower: Record<Team, number>;
   armyLossesTriggered: Record<Team, boolean>;
   winner: Team | null;
+  timedOut: boolean;
   events: BattleEvent[];
 }
 

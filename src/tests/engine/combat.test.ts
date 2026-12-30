@@ -63,6 +63,7 @@ function makeBattle(squads: SquadState[], seed = 7): BattleState {
     initialPower: { player: 20, enemy: 20 },
     armyLossesTriggered: { player: false, enemy: false },
     winner: null,
+    timedOut: false,
     events: [],
   };
 }
@@ -140,6 +141,43 @@ describe('directional combat & cavalry charge', () => {
 
     expect(movingHeavy.chargeShockThisTick).toBeGreaterThan(0);
     expect(battle.events.some((e) => e.detail === 'braced_recoil')).toBe(false);
+  });
+
+  it('credits defender.damageDealt on braced anti-charge recoil', () => {
+    const cav = makeSquad('c1', 'player', 'cavalry', 140, 100, {
+      engagedTargetId: 'h1',
+      velocity: { x: -105, y: 0 },
+    });
+    const heavyBraced = makeSquad('h1', 'enemy', 'heavy_infantry', 100, 100, {
+      facing: 0,
+      isMoving: false,
+      velocity: { x: 0, y: 0 },
+    });
+    const battle = makeBattle([cav, heavyBraced], 11);
+    resolveCombatTick(battle, 0.5, battle.rng);
+
+    expect(heavyBraced.damageDealt).toBeGreaterThan(0);
+  });
+
+  it('inflicts pursuit casualties on colliding routing enemies without taking counter-damage', () => {
+    const pursuer = makeSquad('c1', 'player', 'cavalry', 130, 100, {
+      engagedTargetId: null,
+      velocity: { x: 90, y: 0 },
+    });
+    const fleeing = makeSquad('e1', 'enemy', 'infantry', 100, 100, {
+      moraleState: 'routing',
+      morale: 5,
+      troops: 10,
+      totalHp: 120,
+    });
+    const initialPursuerHp = pursuer.totalHp;
+    const battle = makeBattle([pursuer, fleeing], 15);
+
+    resolveCombatTick(battle, 1.0, battle.rng);
+
+    expect(fleeing.totalHp).toBeLessThan(120);
+    expect(pursuer.totalHp).toBe(initialPursuerHp);
+    expect(pursuer.damageDealt).toBeGreaterThan(0);
   });
 });
 

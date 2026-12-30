@@ -63,6 +63,7 @@ function makeState(squads: SquadState[]): BattleState {
     initialPower: { player: 20, enemy: 20 },
     armyLossesTriggered: { player: false, enemy: false },
     winner: null,
+    timedOut: false,
     events: [],
   };
 }

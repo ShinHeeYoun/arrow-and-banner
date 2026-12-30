@@ -79,11 +79,12 @@ export function createBattle(config: BattleConfig): BattleState {
     initialPower,
     armyLossesTriggered: { player: false, enemy: false },
     winner: null,
+    timedOut: false,
     events: [],
   };
 }
 
-function checkWinner(state: BattleState): Team | null {
+function checkWinner(state: BattleState): { winner: Team | null; timedOut: boolean } {
   let playerActive = 0;
   let enemyActive = 0;
   for (const s of state.squads) {
@@ -92,9 +93,9 @@ function checkWinner(state: BattleState): Team | null {
     else enemyActive++;
   }
 
-  if (playerActive === 0 && enemyActive === 0) return 'enemy';
-  if (playerActive === 0) return 'enemy';
-  if (enemyActive === 0) return 'player';
+  if (playerActive === 0 && enemyActive === 0) return { winner: 'enemy', timedOut: false };
+  if (playerActive === 0) return { winner: 'enemy', timedOut: false };
+  if (enemyActive === 0) return { winner: 'player', timedOut: false };
 
   if (state.elapsed >= state.maxSeconds) {
     const playerTroops = state.squads
@@ -105,10 +106,10 @@ function checkWinner(state: BattleState): Team | null {
       .reduce((acc, s) => acc + s.troops, 0);
     const playerRatio = playerTroops / Math.max(1, state.initialPower.player);
     const enemyRatio = enemyTroops / Math.max(1, state.initialPower.enemy);
-    return playerRatio > enemyRatio ? 'player' : 'enemy';
+    return { winner: playerRatio > enemyRatio ? 'player' : 'enemy', timedOut: true };
   }
 
-  return null;
+  return { winner: null, timedOut: false };
 }
 
 export function stepBattle(state: BattleState, dt = TICK_DT): BattleState {
@@ -121,13 +122,16 @@ export function stepBattle(state: BattleState, dt = TICK_DT): BattleState {
   }
   resolveCombatTick(state, dt, state.rng);
   updateMorale(state, dt);
-  state.winner = checkWinner(state);
+  const outcome = checkWinner(state);
+  state.winner = outcome.winner;
+  state.timedOut = outcome.timedOut;
   return state;
 }
 
 export function buildBattleSummary(state: BattleState): BattleSummary {
-  const timedOut = state.elapsed >= state.maxSeconds;
-  const winner = state.winner ?? checkWinner(state) ?? 'enemy';
+  const outcome = state.winner !== null ? { winner: state.winner, timedOut: state.timedOut } : checkWinner(state);
+  const winner = outcome.winner ?? 'enemy';
+  const timedOut = outcome.timedOut;
   return {
     winner,
     elapsed: state.elapsed,

@@ -175,4 +175,50 @@ describe('Total War morale, AI, and deterministic simulation', () => {
     expect(orders['e_cav'].waypoints.length).toBeGreaterThanOrEqual(2);
     expect(orders['e_heavy'].postPathMode).toBe('auto_engage');
   });
+
+  it('collapses even Lv.5 heavy infantry under proportional Army Losses penalty', () => {
+    const state = createBattle({
+      seed: 33,
+      playerSquads: [setupSquad('p1', 'player', 'heavy_infantry', 200, 300, { level: 5 })],
+      enemySquads: [
+        setupSquad('e1', 'enemy', 'heavy_infantry', 600, 150, { level: 5 }),
+        setupSquad('e2', 'enemy', 'heavy_infantry', 600, 260, { level: 5 }),
+        setupSquad('e3', 'enemy', 'heavy_infantry', 600, 370, { level: 5 }),
+        setupSquad('e4', 'enemy', 'heavy_infantry', 600, 480, { level: 5 }),
+      ],
+    });
+    for (const id of ['e1', 'e2', 'e3']) {
+      const s = state.squads.find((x) => x.id === id)!;
+      s.moraleState = 'shattered';
+      s.morale = 0;
+    }
+    const holdout = state.squads.find((s) => s.id === 'e4')!;
+    holdout.morale = 40;
+
+    for (let i = 0; i < 20; i++) {
+      stepBattle(state, 0.25);
+      if (state.winner) break;
+    }
+
+    expect(state.armyLossesTriggered.enemy).toBe(true);
+    expect(holdout.moraleState === 'routing' || holdout.moraleState === 'shattered').toBe(true);
+  });
+
+  it('marks timedOut as false when victory happens by morale collapse', () => {
+    const state = createBattle({
+      seed: 44,
+      maxSeconds: 10,
+      playerSquads: [setupSquad('p1', 'player', 'heavy_infantry', 200, 300)],
+      enemySquads: [setupSquad('e1', 'enemy', 'infantry', 600, 300)],
+    });
+    // Force morale collapse right at the final tick
+    state.elapsed = 10.0;
+    const e1 = state.squads.find((s) => s.id === 'e1')!;
+    e1.moraleState = 'shattered';
+    e1.morale = 0;
+
+    stepBattle(state, 0.033);
+    expect(state.winner).toBe('player');
+    expect(state.timedOut).toBe(false);
+  });
 });
