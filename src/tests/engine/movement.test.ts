@@ -169,4 +169,25 @@ describe('stepMovement', () => {
 
     expect(routed.position.x).toBeLessThan(380); // fled west, away from enemy at x=460
   });
+
+  it('opposing squads marching head-on reliably enter melee engagement instead of stalling on separation', () => {
+    const p1 = makeSquad('p1', 'player', 'infantry', 600, 500, {
+      waypoints: [{ x: 600, y: 200 }],
+      pathMode: 'engage_on_sight',
+      postPathMode: 'auto_engage',
+    });
+    const e1 = makeSquad('e1', 'enemy', 'infantry', 600, 380, {
+      waypoints: [{ x: 600, y: 700 }],
+      pathMode: 'engage_on_sight',
+      postPathMode: 'auto_engage',
+    });
+    const state = makeState([p1, e1]);
+
+    for (let i = 0; i < 90; i++) {
+      stepMovement(state, 1 / 30);
+    }
+
+    expect(p1.engagedTargetId).toBe('e1');
+    expect(e1.engagedTargetId).toBe('p1');
+  });
 });

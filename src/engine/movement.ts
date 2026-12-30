@@ -32,8 +32,8 @@ export function isActiveCombatant(squad: SquadState): boolean {
 }
 
 export function getEngagementDistance(a: SquadState, b: SquadState): number {
-  // Tighter overlap so full 80-120 soldier formations interlock in melee
-  return a.radius + b.radius - 10;
+  // Must stay strictly larger than enemy separation minDist so opposing regiments reliably lock into melee
+  return a.radius + b.radius + 4;
 }
 
 function findNearestActiveEnemy(squad: SquadState, squads: SquadState[]): SquadState | null {
@@ -232,7 +232,9 @@ export function stepMovement(state: BattleState, dt: number): void {
       const dx = b.position.x - a.position.x;
       const dy = b.position.y - a.position.y;
       const dist = Math.hypot(dx, dy);
-      const minDist = a.radius + b.radius - 2;
+      // Allies keep readable spacing; opposing squads can press tightly into melee without bouncing out of range
+      const minDist =
+        a.team === b.team ? a.radius + b.radius - 6 : (a.radius + b.radius) * 0.62;
       if (dist > 0.001 && dist < minDist) {
         const overlap = (minDist - dist) * 0.35;
         const nx = dx / dist;
