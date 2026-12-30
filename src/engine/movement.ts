@@ -1,0 +1,232 @@
+import { ARENA_HEIGHT, ARENA_WIDTH, FATIGUE_MODIFIERS, UNIT_STATS } from './constants';
+import { BattleState, SquadState, Vec2 } from './types';
+
+export function distance(a: Vec2, b: Vec2): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+export function angleTo(from: Vec2, to: Vec2): number {
+  return Math.atan2(to.y - from.y, to.x - from.x);
+}
+
+export function normalizeAngle(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function rotateToward(current: number, target: number, maxDelta: number): number {
+  const diff = normalizeAngle(target - current);
+  if (Math.abs(diff) <= maxDelta) return target;
+  return normalizeAngle(current + Math.sign(diff) * maxDelta);
+}
+
+export function isActiveCombatant(squad: SquadState): boolean {
+  return (
+    squad.troops > 0 &&
+    !squad.exitedArena &&
+    (squad.moraleState === 'steady' || squad.moraleState === 'wavering')
+  );
+}
+
+export function getEngagementDistance(a: SquadState, b: SquadState): number {
+  return a.radius + b.radius + 6;
+}
+
+function findNearestActiveEnemy(squad: SquadState, squads: SquadState[]): SquadState | null {
+  let nearest: SquadState | null = null;
+  let bestDist = Infinity;
+  for (const other of squads) {
+    if (other.team === squad.team || !isActiveCombatant(other)) continue;
+    const d = distance(squad.position, other.position);
+    if (d < bestDist) {
+      bestDist = d;
+      nearest = other;
+    }
+  }
+  return nearest;
+}
+
+function findEngagedEnemies(squad: SquadState, squads: SquadState[]): SquadState[] {
+  const engaged: SquadState[] = [];
+  for (const other of squads) {
+    if (other.team === squad.team || other.troops <= 0 || other.exitedArena) continue;
+    // Active combatants engage other active combatants (or pursue routing enemies if already colliding)
+    if (!isActiveCombatant(other)) continue;
+    if (distance(squad.position, other.position) <= getEngagementDistance(squad, other)) {
+      engaged.push(other);
+    }
+  }
+  return engaged;
+}
+
+export function stepMovement(state: BattleState, dt: number): void {
+  const { squads } = state;
+
+  for (const squad of squads) {
+    if (squad.troops <= 0 || squad.exitedArena) {
+      squad.isMoving = false;
+      squad.velocity = { x: 0, y: 0 };
+      squad.engagedTargetId = null;
+      squad.engagedCount = 0;
+      continue;
+    }
+
+    const stats = UNIT_STATS[squad.type];
+    const fatigueMod = FATIGUE_MODIFIERS[squad.fatigueState];
+    const effectiveSpeed = stats.speed * fatigueMod.speed;
+    const turnRate = squad.type === 'cavalry' ? 4.5 : squad.type === 'infantry' ? 3.2 : 2.0;
+
+    // 1. Routing / Shattered units flee away from threats
+    if (squad.moraleState === 'routing' || squad.moraleState === 'shattered') {
+      squad.engagedTargetId = null;
+      squad.engagedCount = 0;
+      const threat = findNearestActiveEnemy(squad, squads);
+      let fleeAngle: number;
+      if (threat) {
+        fleeAngle = angleTo(threat.position, squad.position);
+      } else {
+        // Flee toward home side
+        fleeAngle = squad.team === 'player' ? Math.PI : 0;
+      }
+      const fleeSpeed = effectiveSpeed * 1.15;
+      squad.facing = rotateToward(squad.facing, fleeAngle, turnRate * 1.5 * dt);
+      squad.velocity = {
+        x: Math.cos(fleeAngle) * fleeSpeed,
+        y: Math.sin(fleeAngle) * fleeSpeed,
+      };
+      squad.position.x += squad.velocity.x * dt;
+      squad.position.y += squad.velocity.y * dt;
+      squad.isMoving = true;
+
+      if (squad.moraleState === 'shattered') {
+        if (
+          squad.position.x < -squad.radius ||
+          squad.position.x > ARENA_WIDTH + squad.radius ||
+          squad.position.y < -squad.radius ||
+          squad.position.y > ARENA_HEIGHT + squad.radius
+        ) {
+          squad.exitedArena = true;
+        }
+      } else {
+        // Routing (non-shattered) units stay near arena edge so they can potentially rally
+        squad.position.x = Math.max(squad.radius, Math.min(ARENA_WIDTH - squad.radius, squad.position.x));
+        squad.position.y = Math.max(squad.radius, Math.min(ARENA_HEIGHT - squad.radius, squad.position.y));
+      }
+      continue;
+    }
+
+    // 2. Check melee contact engagement
+    const engagedEnemies = findEngagedEnemies(squad, squads);
+    squad.engagedCount = engagedEnemies.length;
+    if (engagedEnemies.length > 0) {
+      // Engage nearest colliding enemy
+      engagedEnemies.sort(
+        (a, b) => distance(squad.position, a.position) - distance(squad.position, b.position),
+      );
+      const primary = engagedEnemies[0];
+      squad.engagedTargetId = primary.id;
+      squad.isMoving = false;
+      squad.velocity = { x: 0, y: 0 };
+      // Slowly turn toward primary enemy if not overwhelmed (1 enemy)
+      if (engagedEnemies.length === 1) {
+        const targetAngle = angleTo(squad.position, primary.position);
+        squad.facing = rotateToward(squad.facing, targetAngle, turnRate * 0.45 * dt);
+      }
+      continue;
+    }
+
+    squad.engagedTargetId = null;
+
+    // 3. Determine movement target based on waypoints + doctrine modes
+    const waypoints = squad.order.waypoints;
+    const hasRemainingWaypoints = squad.currentWaypointIndex < waypoints.length;
+    let moveTarget: Vec2 | null = null;
+
+    if (hasRemainingWaypoints) {
+      // Advance waypoint index if close enough
+      while (
+        squad.currentWaypointIndex < waypoints.length &&
+        distance(squad.position, waypoints[squad.currentWaypointIndex]) <= 14
+      ) {
+        squad.currentWaypointIndex++;
+      }
+    }
+
+    const stillHasWaypoints = squad.currentWaypointIndex < waypoints.length;
+    const nearestEnemy = findNearestActiveEnemy(squad, squads);
+
+    if (stillHasWaypoints) {
+      if (
+        squad.order.pathMode === 'engage_on_sight' &&
+        nearestEnemy &&
+        distance(squad.position, nearestEnemy.position) <= stats.sightRange
+      ) {
+        moveTarget = nearestEnemy.position;
+      } else {
+        moveTarget = waypoints[squad.currentWaypointIndex];
+      }
+    } else {
+      // No waypoints or finished all waypoints
+      if (squad.order.postPathMode === 'auto_engage' && nearestEnemy) {
+        moveTarget = nearestEnemy.position;
+      } else {
+        // Hold position: stay braced, gently face nearby enemy if approaching
+        moveTarget = null;
+        if (nearestEnemy && distance(squad.position, nearestEnemy.position) <= stats.sightRange * 0.85) {
+          const targetAngle = angleTo(squad.position, nearestEnemy.position);
+          squad.facing = rotateToward(squad.facing, targetAngle, turnRate * 0.6 * dt);
+        }
+      }
+    }
+
+    if (moveTarget) {
+      const dist = distance(squad.position, moveTarget);
+      if (dist > 2) {
+        const desiredAngle = angleTo(squad.position, moveTarget);
+        squad.facing = rotateToward(squad.facing, desiredAngle, turnRate * dt);
+        const step = Math.min(dist, effectiveSpeed * dt);
+        const vx = Math.cos(desiredAngle) * (step / dt);
+        const vy = Math.sin(desiredAngle) * (step / dt);
+        squad.velocity = { x: vx, y: vy };
+        squad.position.x += vx * dt;
+        squad.position.y += vy * dt;
+        squad.isMoving = true;
+      } else {
+        squad.velocity = { x: 0, y: 0 };
+        squad.isMoving = false;
+      }
+    } else {
+      squad.velocity = { x: 0, y: 0 };
+      squad.isMoving = false;
+    }
+
+    // Clamp active squads inside arena
+    squad.position.x = Math.max(squad.radius, Math.min(ARENA_WIDTH - squad.radius, squad.position.x));
+    squad.position.y = Math.max(squad.radius, Math.min(ARENA_HEIGHT - squad.radius, squad.position.y));
+  }
+
+  // 4. Gentle separation between overlapping squads so geometric shapes stay readable
+  for (let i = 0; i < squads.length; i++) {
+    const a = squads[i];
+    if (a.troops <= 0 || a.exitedArena) continue;
+    for (let j = i + 1; j < squads.length; j++) {
+      const b = squads[j];
+      if (b.troops <= 0 || b.exitedArena) continue;
+      const dx = b.position.x - a.position.x;
+      const dy = b.position.y - a.position.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = a.radius + b.radius - 2;
+      if (dist > 0.001 && dist < minDist) {
+        const overlap = (minDist - dist) * 0.35;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        a.position.x = Math.max(a.radius, Math.min(ARENA_WIDTH - a.radius, a.position.x - nx * overlap));
+        a.position.y = Math.max(a.radius, Math.min(ARENA_HEIGHT - a.radius, a.position.y - ny * overlap));
+        b.position.x = Math.max(b.radius, Math.min(ARENA_WIDTH - b.radius, b.position.x + nx * overlap));
+        b.position.y = Math.max(b.radius, Math.min(ARENA_HEIGHT - b.radius, b.position.y + ny * overlap));
+      }
+    }
+  }
+}
