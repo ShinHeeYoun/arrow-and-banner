@@ -138,6 +138,10 @@ export function BattleView({
           if (ev.type === 'charge') tacticalAudio.playChargeHorn();
           else if (ev.type === 'rout' || ev.type === 'army_losses') tacticalAudio.playRoutAlert();
         }
+        // Subtle steel clangs while squads are locked in melee
+        if (b.squads.some((s) => s.engagedTargetId !== null && isActiveCombatant(s))) {
+          tacticalAudio.playSteelClash();
+        }
 
         if (now - lastHudUpdate >= 180 || b.winner !== null) {
           lastHudUpdate = now;
