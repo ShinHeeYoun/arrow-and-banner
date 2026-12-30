@@ -7,6 +7,7 @@ import {
   estimatePathEtaSeconds,
   hasExceededDragThreshold,
   hitTestSquad,
+  predictSquadPositionAtTime,
   selectSquadsInBox,
   simplifyWaypoints,
 } from '../../renderer/inputHelpers';
@@ -89,5 +90,33 @@ describe('renderer input helpers', () => {
     // Cavalry speed = 68, distance = 680 -> 10s + 5s delay = 15s
     const eta = estimatePathEtaSeconds({ x: 200, y: 800 }, [{ x: 200, y: 120 }], 'cavalry', 5);
     expect(eta).toBe(15);
+  });
+
+  it('predicts ghost position along waypoints while respecting startDelay', () => {
+    const sq = {
+      id: 'c1',
+      name: 'c1',
+      team: 'player' as const,
+      type: 'cavalry' as const,
+      position: { x: 400, y: 800 },
+      facing: -Math.PI / 2,
+      troops: 80,
+      maxTroops: 80,
+      level: 1,
+      order: {
+        waypoints: [{ x: 400, y: 120 }],
+        pathMode: 'follow_path' as const,
+        postPathMode: 'hold' as const,
+        startDelay: 5,
+      },
+    };
+    const at3s = predictSquadPositionAtTime(sq, 3);
+    expect(at3s.waiting).toBe(true);
+    expect(at3s.position.y).toBe(800);
+
+    // At 10s (5s moving at speed 68 = 340px north -> y = 460)
+    const at10s = predictSquadPositionAtTime(sq, 10);
+    expect(at10s.waiting).toBe(false);
+    expect(at10s.position.y).toBeCloseTo(460, 1);
   });
 });

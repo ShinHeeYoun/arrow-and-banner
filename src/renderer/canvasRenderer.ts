@@ -20,8 +20,18 @@ import {
   MarqueeBox,
   PLAYER_DEPLOY_MIN_Y,
   estimatePathEtaSeconds,
+  predictSquadPositionAtTime,
 } from './inputHelpers';
-import { SoldierAgent, SoldierVisualManager } from './soldierVisuals';
+import { computeFormationSlots, SoldierVisualManager } from './soldierVisuals';
+
+interface RenderableSoldier {
+  x: number;
+  y: number;
+  facing: number;
+  alive: boolean;
+  inMelee: boolean;
+  phase: number;
+}
 
 export interface RenderOptions {
   phase: BattlePhase;
@@ -33,6 +43,7 @@ export interface RenderOptions {
   activeDragPath: Vec2[] | null;
   activeDragSquadId: string | null;
   marqueeBox: MarqueeBox | null;
+  previewSeconds: number;
   camera: CameraState;
   soldierManager: SoldierVisualManager;
 }
@@ -301,7 +312,7 @@ function drawArrowPath(
  */
 function drawArmedSoldier(
   ctx: CanvasRenderingContext2D,
-  a: SoldierAgent,
+  a: RenderableSoldier,
   type: UnitType,
   fill: string,
   stroke: string,
@@ -523,6 +534,7 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     activeDragPath,
     activeDragSquadId,
     marqueeBox,
+    previewSeconds,
     camera,
     soldierManager,
   } = opts;
@@ -568,12 +580,23 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     );
   }
 
-  // 3. Fallen soldier marks (fast batched strokes)
+  // 3. Fallen soldier marks (authoritative engine soldiers in battle, soldierManager in prep)
+  const battleSquadMap = battleState
+    ? new Map(battleState.squads.map((s) => [s.id, s]))
+    : null;
+  const getUnitSoldiers = (id: string): RenderableSoldier[] | undefined => {
+    if (phase !== 'prep' && battleSquadMap) {
+      const bs = battleSquadMap.get(id);
+      if (bs && bs.soldiers.length > 0) return bs.soldiers;
+    }
+    return soldierManager.squads.get(id);
+  };
+
   ctx.save();
   ctx.globalAlpha = 0.22;
   ctx.lineWidth = 1.1;
   for (const u of units) {
-    const agents = soldierManager.squads.get(u.id);
+    const agents = getUnitSoldiers(u.id);
     if (!agents) continue;
     ctx.strokeStyle = u.team === 'player' ? '#60a5fa' : '#f87171';
     ctx.beginPath();
@@ -590,9 +613,10 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
   ctx.restore();
 
   // 4. Living armed individual soldiers (spears, swords, shields, lances)
+  const animTime = battleState && phase !== 'prep' ? battleState.elapsed : soldierManager.time;
   for (const u of units) {
     if (u.exitedArena) continue;
-    const agents = soldierManager.squads.get(u.id);
+    const agents = getUnitSoldiers(u.id);
     if (!agents) continue;
     const isPlayer = u.team === 'player';
     const fill =
@@ -608,8 +632,37 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     const stroke = isPlayer ? '#dbeafe' : '#fecaca';
     for (const a of agents) {
       if (a.alive) {
-        drawArmedSoldier(ctx, a, u.type, fill, stroke, soldierManager.time);
+        drawArmedSoldier(ctx, a, u.type, fill, stroke, animTime);
       }
+    }
+  }
+
+  // 4.5 Pre-Battle Timeline Ghost Formation Preview (when previewSeconds > 0)
+  if (phase === 'prep' && previewSeconds > 0) {
+    for (const sq of prepPlayerSquads) {
+      const pred = predictSquadPositionAtTime(sq, previewSeconds);
+      const slots = computeFormationSlots(sq.type, sq.troops, sq.order.formationCols);
+      const cos = Math.cos(pred.facing);
+      const sin = Math.sin(pred.facing);
+
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = pred.waiting ? '#fbbf24' : '#38bdf8';
+      for (const slot of slots) {
+        const gx = pred.position.x + slot.x * cos - slot.y * sin;
+        const gy = pred.position.y + slot.x * sin + slot.y * cos;
+        ctx.fillRect(gx - 2, gy - 2, 4, 4);
+      }
+      ctx.globalAlpha = 0.9;
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pred.waiting ? '#fde047' : '#7dd3fc';
+      ctx.fillText(
+        `${sq.name} (${previewSeconds}초${pred.waiting ? ' 대기중' : ''})`,
+        pred.position.x,
+        pred.position.y - UNIT_STATS[sq.type].radius - 8,
+      );
+      ctx.restore();
     }
   }
 

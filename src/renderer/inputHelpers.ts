@@ -1,5 +1,5 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, UNIT_STATS } from '../engine/constants';
-import { UnitType, Vec2 } from '../engine/types';
+import { SquadSetup, UnitType, Vec2 } from '../engine/types';
 
 export const PLAYER_DEPLOY_MIN_Y = 620;
 export type BattlePhase = 'prep' | 'battle' | 'ended';
@@ -143,4 +143,46 @@ export function estimatePathEtaSeconds(
   }
   const speed = Math.max(1, UNIT_STATS[type].speed);
   return Math.round(dist / speed + startDelay);
+}
+
+/**
+ * Predicts where a squad will be at `seconds` into the battle based on startDelay & waypoints.
+ * Used by the Pre-Battle Timeline Ghost Preview slider.
+ */
+export function predictSquadPositionAtTime(
+  squad: SquadSetup,
+  seconds: number,
+): { position: Vec2; facing: number; waiting: boolean } {
+  const delay = squad.order.startDelay ?? 0;
+  if (seconds <= delay || squad.order.waypoints.length === 0) {
+    return {
+      position: { ...squad.position },
+      facing: squad.facing,
+      waiting: seconds < delay,
+    };
+  }
+
+  let remainingDist = (seconds - delay) * UNIT_STATS[squad.type].speed;
+  let cur: Vec2 = { ...squad.position };
+  let facing = squad.facing;
+
+  for (const wp of squad.order.waypoints) {
+    const dx = wp.x - cur.x;
+    const dy = wp.y - cur.y;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < 0.001) continue;
+    facing = Math.atan2(dy, dx);
+    if (remainingDist <= segLen) {
+      const t = remainingDist / segLen;
+      return {
+        position: { x: cur.x + dx * t, y: cur.y + dy * t },
+        facing,
+        waiting: false,
+      };
+    }
+    remainingDist -= segLen;
+    cur = { ...wp };
+  }
+
+  return { position: cur, facing, waiting: false };
 }

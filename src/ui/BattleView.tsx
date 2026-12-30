@@ -23,7 +23,6 @@ import {
   SquadVisualSnapshot,
   createSoldierVisualManager,
   syncAndStepSoldiers,
-  triggerChargeImpact,
 } from '../renderer/soldierVisuals';
 
 interface BattleViewProps {
@@ -77,6 +76,7 @@ export function BattleView({
     initialPlayerSquads[0] ? [initialPlayerSquads[0].id] : [],
   );
   const [camera, setCamera] = useState<CameraState>({ zoom: 1, panX: 0, panY: 0 });
+  const [previewSeconds, setPreviewSeconds] = useState(0);
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [muted, setMuted] = useState(tacticalAudio.muted);
@@ -104,6 +104,7 @@ export function BattleView({
   const playerSquadsRef = useRef<SquadSetup[]>(playerSquads);
   const selectedIdsRef = useRef<string[]>(selectedSquadIds);
   const cameraRef = useRef<CameraState>(camera);
+  const previewSecondsRef = useRef(previewSeconds);
   const dragPreviewRef = useRef<{ squadId: string | null; points: Vec2[] | null }>({
     squadId: null,
     points: null,
@@ -118,6 +119,7 @@ export function BattleView({
   playerSquadsRef.current = playerSquads;
   selectedIdsRef.current = selectedSquadIds;
   cameraRef.current = camera;
+  previewSecondsRef.current = previewSeconds;
   pausedRef.current = paused;
   speedRef.current = speed;
 
@@ -181,19 +183,11 @@ export function BattleView({
             accumulator -= TICK_DT;
           }
 
-          // Process new battle events for audio + physical charge knockback + screen shake
+          // Process new battle events for medieval audio cues
           while (lastEventIdxRef.current < b.events.length) {
             const ev = b.events[lastEventIdxRef.current++];
             if (ev.type === 'charge') {
               tacticalAudio.playChargeHorn();
-              if (ev.detail && ev.detail !== 'braced_recoil') {
-                const [arc, defenderId] = ev.detail.split(':');
-                const attacker = b.squads.find((s) => s.id === ev.squadId);
-                if (attacker && defenderId) {
-                  const power = arc === 'rear' ? 1.45 : arc === 'flank' ? 1.2 : 0.9;
-                  triggerChargeImpact(soldierMgrRef.current, attacker.position, defenderId, power);
-                }
-              }
             } else if (ev.type === 'rout' || ev.type === 'army_losses') {
               tacticalAudio.playRoutAlert();
             }
@@ -304,6 +298,7 @@ export function BattleView({
           activeDragPath: dragPreviewRef.current.points,
           activeDragSquadId: dragPreviewRef.current.squadId,
           marqueeBox: marqueeRef.current,
+          previewSeconds: previewSecondsRef.current,
           camera: cameraRef.current,
           soldierManager: soldierMgrRef.current,
         });
@@ -380,6 +375,7 @@ export function BattleView({
     climaxRef.current = { active: false, remaining: 0 };
     setClimaxBanner(null);
     setShowResultModal(false);
+    setPreviewSeconds(0);
     setPaused(false);
     tacticalAudio.playWarDrum();
     setPhase('battle');
@@ -482,6 +478,32 @@ export function BattleView({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+          {phase === 'prep' && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: '0.8rem',
+                color: 'var(--gold-bright)',
+                background: 'rgba(212, 168, 83, 0.1)',
+                border: '1px solid var(--border)',
+                padding: '4px 10px',
+                borderRadius: 6,
+              }}
+            >
+              <span>작전 미리보기 {previewSeconds}초</span>
+              <input
+                type="range"
+                min={0}
+                max={40}
+                step={1}
+                value={previewSeconds}
+                onChange={(e) => setPreviewSeconds(Number(e.target.value))}
+                style={{ width: 95, accentColor: '#d4a853' }}
+              />
+            </label>
+          )}
           {phase === 'battle' && !climaxBanner && (
             <>
               <button onClick={() => setPaused((p) => !p)}>
