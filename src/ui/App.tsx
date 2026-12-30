@@ -112,6 +112,16 @@ export function App() {
     [campaign, screen],
   );
 
+  const navigateTab = (target: 'campaign_hub' | 'skirmish_setup') => {
+    const inBattle = screen.kind === 'campaign_battle' || screen.kind === 'skirmish_battle';
+    if (inBattle && !settlementReport) {
+      const ok = window.confirm('진행 중인 전장을 나가시겠습니까? 현재 배치와 전투가 종료됩니다.');
+      if (!ok) return;
+    }
+    setSettlementReport(null);
+    setScreen({ kind: target });
+  };
+
   return (
     <div className="app-shell">
       <header className="top-bar">
@@ -124,10 +134,7 @@ export function App() {
             className={
               screen.kind === 'campaign_hub' || screen.kind === 'campaign_battle' ? 'active-tab' : ''
             }
-            onClick={() => {
-              setSettlementReport(null);
-              setScreen({ kind: 'campaign_hub' });
-            }}
+            onClick={() => navigateTab('campaign_hub')}
           >
             용병단 캠페인
           </button>
@@ -137,10 +144,7 @@ export function App() {
                 ? 'active-tab'
                 : ''
             }
-            onClick={() => {
-              setSettlementReport(null);
-              setScreen({ kind: 'skirmish_setup' });
-            }}
+            onClick={() => navigateTab('skirmish_setup')}
           >
             자유 전투 (스커미시)
           </button>

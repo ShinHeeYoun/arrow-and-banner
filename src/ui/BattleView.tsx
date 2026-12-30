@@ -105,6 +105,7 @@ export function BattleView({
     let animId = 0;
     let lastTime = performance.now();
     let accumulator = 0;
+    let lastHudUpdate = 0;
 
     const frame = (now: number) => {
       const dtSec = Math.min(0.1, (now - lastTime) / 1000);
@@ -118,9 +119,12 @@ export function BattleView({
         }
 
         const b = battleRef.current;
-        const playerActive = b.squads.filter((s) => s.team === 'player' && isActiveCombatant(s)).length;
-        const enemyActive = b.squads.filter((s) => s.team === 'enemy' && isActiveCombatant(s)).length;
-        setHudStats({ playerActive, enemyActive, elapsed: b.elapsed });
+        if (now - lastHudUpdate >= 180 || b.winner !== null) {
+          lastHudUpdate = now;
+          const playerActive = b.squads.filter((s) => s.team === 'player' && isActiveCombatant(s)).length;
+          const enemyActive = b.squads.filter((s) => s.team === 'enemy' && isActiveCombatant(s)).length;
+          setHudStats({ playerActive, enemyActive, elapsed: b.elapsed });
+        }
 
         if (b.winner !== null && !finishedSentRef.current) {
           finishedSentRef.current = true;
@@ -160,6 +164,21 @@ export function BattleView({
       prev.map((s) =>
         s.id === selectedSquadId ? { ...s, order: { ...s.order, ...patch } } : s,
       ),
+    );
+  };
+
+  const rotateSelectedFacing = (deltaDeg: number) => {
+    if (!canMutateOrders(phase) || !selectedSquadId) return;
+    const deltaRad = (deltaDeg * Math.PI) / 180;
+    setPlayerSquads((prev) =>
+      prev.map((s) => (s.id === selectedSquadId ? { ...s, facing: s.facing + deltaRad } : s)),
+    );
+  };
+
+  const resetSelectedFacing = () => {
+    if (!canMutateOrders(phase) || !selectedSquadId) return;
+    setPlayerSquads((prev) =>
+      prev.map((s) => (s.id === selectedSquadId ? { ...s, facing: 0 } : s)),
     );
   };
 
@@ -320,6 +339,17 @@ export function BattleView({
                     >
                       자동 교전
                     </button>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: 12 }}>
+                  <div className="subtext">
+                    3. 초기 바라보는 방향 ({Math.round(((selectedSquad.facing * 180) / Math.PI + 360) % 360)}°)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, marginTop: 6 }}>
+                    <button onClick={() => rotateSelectedFacing(-30)}>↺ -30°</button>
+                    <button onClick={resetSelectedFacing}>정면 0°</button>
+                    <button onClick={() => rotateSelectedFacing(30)}>↻ +30°</button>
                   </div>
                 </div>
 
