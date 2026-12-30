@@ -35,6 +35,8 @@ export interface SquadOrder {
   waypoints: Vec2[];
   pathMode: PathMode;
   postPathMode: PostPathMode;
+  /** Number of soldiers per front rank (횡대 폭). Undefined or 0 uses unit default (cavalry wedge / infantry 5-wide). */
+  formationCols?: number;
 }
 
 export interface SquadSetup {

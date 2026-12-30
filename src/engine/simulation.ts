@@ -35,6 +35,7 @@ function hydrateSquad(setup: SquadSetup): SquadState {
       waypoints: setup.order.waypoints.map((p) => ({ x: p.x, y: p.y })),
       pathMode: setup.order.pathMode,
       postPathMode: setup.order.postPathMode,
+      formationCols: setup.order.formationCols,
     },
     currentWaypointIndex: 0,
     isMoving: false,

@@ -37,26 +37,31 @@ export interface SquadVisualSnapshot {
   engagedTargetId: string | null;
   isMoving: boolean;
   exitedArena: boolean;
+  formationCols?: number;
 }
 
 export interface SoldierVisualManager {
   squads: Map<string, SoldierAgent[]>;
+  formationKeys: Map<string, string>;
   particles: SparkParticle[];
   time: number;
 }
 
 /**
  * Generates formation local offsets (+x is forward along facing, +y is lateral right).
- * - heavy_infantry: tight rectangular phalanx / shieldwall
- * - infantry: wider flexible skirmish-line grid
- * - cavalry: sharp wedge formation
+ * - If formationCols >= 1 is provided, arranges in exact cols x rows rectangle (횡대/방진/종대).
+ * - Otherwise cavalry defaults to sharp wedge, infantry/heavy to 5-wide block.
  */
-export function computeFormationSlots(type: UnitType, count: number): Vec2[] {
+export function computeFormationSlots(
+  type: UnitType,
+  count: number,
+  formationCols?: number,
+): Vec2[] {
   const slots: Vec2[] = [];
   if (count <= 0) return slots;
 
-  if (type === 'cavalry') {
-    // Wedge formation: rows of 1, 2, 3, 3, 3...
+  if (type === 'cavalry' && (!formationCols || formationCols <= 0)) {
+    // Classic cavalry wedge formation: rows of 1, 2, 3, 3, 3...
     let placed = 0;
     let row = 0;
     while (placed < count) {
@@ -72,11 +77,11 @@ export function computeFormationSlots(type: UnitType, count: number): Vec2[] {
     return slots;
   }
 
-  // Infantry & Heavy Infantry rectangular ranks
-  const cols = type === 'heavy_infantry' ? 5 : 5;
+  const defaultCols = type === 'cavalry' ? 4 : 5;
+  const cols = Math.max(1, Math.min(count, Math.round(formationCols || defaultCols)));
   const rows = Math.ceil(count / cols);
-  const colSpacing = type === 'heavy_infantry' ? 9.5 : 11;
-  const rowSpacing = type === 'heavy_infantry' ? 9 : 10.5;
+  const colSpacing = type === 'cavalry' ? 12 : type === 'heavy_infantry' ? 9.5 : 10.5;
+  const rowSpacing = type === 'cavalry' ? 12 : type === 'heavy_infantry' ? 9 : 10.5;
 
   for (let i = 0; i < count; i++) {
     const r = Math.floor(i / cols);
@@ -92,6 +97,7 @@ export function computeFormationSlots(type: UnitType, count: number): Vec2[] {
 export function createSoldierVisualManager(): SoldierVisualManager {
   return {
     squads: new Map(),
+    formationKeys: new Map(),
     particles: [],
     time: 0,
   };
@@ -124,11 +130,12 @@ export function syncAndStepSoldiers(
   manager.time += dt;
   const byId = new Map(squads.map((s) => [s.id, s]));
 
-  // Initialize any unseen squad or re-snap during prep
+  // Initialize any unseen squad or update formation slots if formationCols changed
   for (const sq of squads) {
     let agents = manager.squads.get(sq.id);
+    const fKey = `${sq.type}:${sq.maxTroops}:${sq.formationCols ?? 0}`;
     if (!agents || agents.length !== sq.maxTroops) {
-      const slots = computeFormationSlots(sq.type, sq.maxTroops);
+      const slots = computeFormationSlots(sq.type, sq.maxTroops, sq.formationCols);
       agents = slots.map((slot, i) => {
         const w = toWorldSlot(sq.position, sq.facing, slot.x, slot.y);
         return {
@@ -147,7 +154,17 @@ export function syncAndStepSoldiers(
         };
       });
       manager.squads.set(sq.id, agents);
+      manager.formationKeys.set(sq.id, fKey);
       continue;
+    }
+
+    if (manager.formationKeys.get(sq.id) !== fKey) {
+      const slots = computeFormationSlots(sq.type, sq.maxTroops, sq.formationCols);
+      for (let i = 0; i < agents.length && i < slots.length; i++) {
+        agents[i].slotLocalX = slots[i].x;
+        agents[i].slotLocalY = slots[i].y;
+      }
+      manager.formationKeys.set(sq.id, fKey);
     }
 
     // Sync alive count with authoritative squad.troops (front-rank falls first)

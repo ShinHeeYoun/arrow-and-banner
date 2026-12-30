@@ -178,6 +178,7 @@ export function BattleView({
               engagedTargetId: null,
               isMoving: false,
               exitedArena: false,
+              formationCols: s.order.formationCols,
             }))
           : battleRef.current.squads.map((s) => ({
               id: s.id,
@@ -191,6 +192,7 @@ export function BattleView({
               engagedTargetId: s.engagedTargetId,
               isMoving: s.isMoving,
               exitedArena: s.exitedArena,
+              formationCols: s.order.formationCols,
             }));
 
       const visualDt = pausedRef.current && !isPrep ? 0 : dtSec * (isPrep ? 1 : speedRef.current);
@@ -221,7 +223,12 @@ export function BattleView({
   const selectedSquad = playerSquads.find((s) => s.id === selectedSquadId) ?? null;
 
   const updateOrderField = (
-    patch: Partial<{ pathMode: PathMode; postPathMode: PostPathMode; waypoints: Vec2[] }>,
+    patch: Partial<{
+      pathMode: PathMode;
+      postPathMode: PostPathMode;
+      waypoints: Vec2[];
+      formationCols: number;
+    }>,
   ) => {
     if (!canMutateOrders(phase) || !selectedSquadId) return;
     setPlayerSquads((prev) =>
@@ -408,6 +415,73 @@ export function BattleView({
               >
                 자동 교전
               </button>
+
+              <span className="dock-label" style={{ marginLeft: 6 }}>
+                진형:
+              </span>
+              {(() => {
+                const maxCols = Math.min(12, selectedSquad.maxTroops);
+                const curCols =
+                  selectedSquad.order.formationCols ??
+                  (selectedSquad.type === 'cavalry' ? 0 : 5);
+                const curRows = curCols > 0 ? Math.ceil(selectedSquad.maxTroops / curCols) : 0;
+                const wideCols = Math.min(maxCols, Math.max(6, Math.ceil(selectedSquad.maxTroops / 2)));
+                const deepCols = 2;
+                const squareCols = Math.round(Math.sqrt(selectedSquad.maxTroops));
+                return (
+                  <>
+                    <button
+                      onClick={() =>
+                        updateOrderField({
+                          formationCols: Math.max(2, (curCols || squareCols) - 1),
+                        })
+                      }
+                      title="열 줄이기 (종대)"
+                    >
+                      −
+                    </button>
+                    <span className="badge" style={{ minWidth: 52, textAlign: 'center' }}>
+                      {curCols === 0 ? '쐐기진' : `${curCols}×${curRows}`}
+                    </span>
+                    <button
+                      onClick={() =>
+                        updateOrderField({
+                          formationCols: Math.min(maxCols, (curCols || squareCols) + 1),
+                        })
+                      }
+                      title="열 늘리기 (횡대)"
+                    >
+                      +
+                    </button>
+                    <button
+                      className={curCols === wideCols ? 'active-tab' : ''}
+                      onClick={() => updateOrderField({ formationCols: wideCols })}
+                    >
+                      횡대
+                    </button>
+                    <button
+                      className={curCols === squareCols ? 'active-tab' : ''}
+                      onClick={() => updateOrderField({ formationCols: squareCols })}
+                    >
+                      방진
+                    </button>
+                    <button
+                      className={curCols === deepCols ? 'active-tab' : ''}
+                      onClick={() => updateOrderField({ formationCols: deepCols })}
+                    >
+                      종대
+                    </button>
+                    {selectedSquad.type === 'cavalry' && (
+                      <button
+                        className={curCols === 0 ? 'active-tab' : ''}
+                        onClick={() => updateOrderField({ formationCols: 0 })}
+                      >
+                        쐐기
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
 
               <span className="dock-label" style={{ marginLeft: 6 }}>
                 방향:

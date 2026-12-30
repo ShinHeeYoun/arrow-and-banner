@@ -15,6 +15,19 @@ describe('soldierVisuals individual soldier clusters', () => {
     expect(cavSlots[0].x).toBeGreaterThan(cavSlots[cavSlots.length - 1].x);
   });
 
+  it('supports custom formationCols for wide line (횡대) vs deep column (종대)', () => {
+    const wideLine = computeFormationSlots('heavy_infantry', 20, 10); // 10x2 횡대
+    const deepCol = computeFormationSlots('heavy_infantry', 20, 2); // 2x10 종대
+
+    const wideSpreadY = Math.max(...wideLine.map((p) => p.y)) - Math.min(...wideLine.map((p) => p.y));
+    const wideDepthX = Math.max(...wideLine.map((p) => p.x)) - Math.min(...wideLine.map((p) => p.x));
+    const deepSpreadY = Math.max(...deepCol.map((p) => p.y)) - Math.min(...deepCol.map((p) => p.y));
+    const deepDepthX = Math.max(...deepCol.map((p) => p.x)) - Math.min(...deepCol.map((p) => p.x));
+
+    expect(wideSpreadY).toBeGreaterThan(deepSpreadY * 3);
+    expect(deepDepthX).toBeGreaterThan(wideDepthX * 3);
+  });
+
   it('spawns individual soldiers and kills them as squad.troops drops', () => {
     const mgr = createSoldierVisualManager();
     syncAndStepSoldiers(
