@@ -11,11 +11,11 @@ interface SkirmishSetupProps {
 const BUDGET = 600;
 const TYPES: UnitType[] = ['heavy_infantry', 'infantry', 'cavalry'];
 
-// Vertical battlefield: Player Bottom (y=650, facing North -PI/2), Enemy Top (y=170, facing South +PI/2)
+// Vertical 1600x960 battlefield: Player Bottom (y=790, facing North -PI/2), Enemy Top (y=210, facing South +PI/2)
 function buildSquadsFromTypes(types: UnitType[], team: 'player' | 'enemy'): SquadSetup[] {
-  const spacing = Math.min(130, (ARENA_WIDTH - 240) / Math.max(1, types.length));
+  const spacing = Math.min(180, (ARENA_WIDTH - 320) / Math.max(1, types.length));
   const startX = ARENA_WIDTH / 2 - ((types.length - 1) * spacing) / 2;
-  const y = team === 'player' ? 650 : 170;
+  const y = team === 'player' ? 790 : 210;
   return types.map((type, idx) => {
     const stats = UNIT_STATS[type];
     return {

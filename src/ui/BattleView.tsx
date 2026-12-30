@@ -6,15 +6,17 @@ import { buildBattleSummary, createBattle, stepBattle } from '../engine/simulati
 import {
   BattleState,
   BattleSummary,
+  MoraleState,
   PathMode,
   PostPathMode,
   SquadSetup,
+  UnitType,
   Vec2,
 } from '../engine/types';
 import { SettlementReport } from '../campaign/types';
 import { tacticalAudio } from '../renderer/audio';
 import { renderBattlefield } from '../renderer/canvasRenderer';
-import { PrepToolMode, attachCanvasInput } from '../renderer/inputController';
+import { attachCanvasInput } from '../renderer/inputController';
 import { BattlePhase, canMutateOrders } from '../renderer/inputHelpers';
 import {
   SquadVisualSnapshot,
@@ -33,6 +35,25 @@ interface BattleViewProps {
   onRematch?: () => void;
 }
 
+interface UnitCardView {
+  id: string;
+  name: string;
+  type: UnitType;
+  troops: number;
+  maxTroops: number;
+  level: number;
+  moralePct: number;
+  staminaPct: number;
+  moraleState: MoraleState;
+  hasArrow: boolean;
+}
+
+const SHAPE_ICON: Record<UnitType, string> = {
+  heavy_infantry: '■',
+  infantry: '●',
+  cavalry: '▲',
+};
+
 export function BattleView({
   title,
   initialPlayerSquads,
@@ -44,7 +65,6 @@ export function BattleView({
   onRematch,
 }: BattleViewProps) {
   const [phase, setPhase] = useState<BattlePhase>('prep');
-  const [toolMode, setToolMode] = useState<PrepToolMode>('arrow');
   const [playerSquads, setPlayerSquads] = useState<SquadSetup[]>(initialPlayerSquads);
   const [selectedSquadId, setSelectedSquadId] = useState<string | null>(
     initialPlayerSquads[0]?.id ?? null,
@@ -63,6 +83,7 @@ export function BattleView({
     enemyActive: initialEnemySquads.length,
     elapsed: 0,
   });
+  const [liveCards, setLiveCards] = useState<UnitCardView[]>([]);
   const [localSummary, setLocalSummary] = useState<BattleSummary | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -70,7 +91,6 @@ export function BattleView({
   const soldierMgrRef = useRef(createSoldierVisualManager());
   const lastAudioEventIdxRef = useRef(0);
   const phaseRef = useRef<BattlePhase>(phase);
-  const toolModeRef = useRef<PrepToolMode>(toolMode);
   const playerSquadsRef = useRef<SquadSetup[]>(playerSquads);
   const selectedRef = useRef<string | null>(selectedSquadId);
   const dragPreviewRef = useRef<{ squadId: string | null; points: Vec2[] | null }>({
@@ -82,7 +102,6 @@ export function BattleView({
   const finishedSentRef = useRef(false);
 
   phaseRef.current = phase;
-  toolModeRef.current = toolMode;
   playerSquadsRef.current = playerSquads;
   selectedRef.current = selectedSquadId;
   pausedRef.current = paused;
@@ -93,7 +112,6 @@ export function BattleView({
     if (!canvas) return;
     return attachCanvasInput(canvas, {
       getPhase: () => phaseRef.current,
-      getToolMode: () => toolModeRef.current,
       getPlayerSquads: () => playerSquadsRef.current,
       onSelectSquad: (id) => setSelectedSquadId(id),
       onMoveSquad: (id, pos) => {
@@ -132,20 +150,19 @@ export function BattleView({
         }
 
         const b = battleRef.current;
-        // Trigger procedural audio for new battle events
         while (lastAudioEventIdxRef.current < b.events.length) {
           const ev = b.events[lastAudioEventIdxRef.current++];
           if (ev.type === 'charge') tacticalAudio.playChargeHorn();
           else if (ev.type === 'rout' || ev.type === 'army_losses') tacticalAudio.playRoutAlert();
         }
-        // Subtle steel clangs while squads are locked in melee
         if (b.squads.some((s) => s.engagedTargetId !== null && isActiveCombatant(s))) {
           tacticalAudio.playSteelClash();
         }
 
-        if (now - lastHudUpdate >= 180 || b.winner !== null) {
+        if (now - lastHudUpdate >= 200 || b.winner !== null) {
           lastHudUpdate = now;
-          const playerActiveSquads = b.squads.filter((s) => s.team === 'player' && isActiveCombatant(s));
+          const playerAll = b.squads.filter((s) => s.team === 'player');
+          const playerActiveSquads = playerAll.filter((s) => isActiveCombatant(s));
           const enemyActiveSquads = b.squads.filter((s) => s.team === 'enemy' && isActiveCombatant(s));
           setHudStats({
             playerTroops: playerActiveSquads.reduce((acc, s) => acc + s.troops, 0),
@@ -154,6 +171,20 @@ export function BattleView({
             enemyActive: enemyActiveSquads.length,
             elapsed: b.elapsed,
           });
+          setLiveCards(
+            playerAll.map((s) => ({
+              id: s.id,
+              name: s.name,
+              type: s.type,
+              troops: s.troops,
+              maxTroops: s.maxTroops,
+              level: s.level,
+              moralePct: Math.round((s.morale / Math.max(1, s.maxMorale)) * 100),
+              staminaPct: Math.round(s.stamina),
+              moraleState: s.moraleState,
+              hasArrow: s.order.waypoints.length > 0,
+            })),
+          );
         }
 
         if (b.winner !== null && !finishedSentRef.current) {
@@ -166,7 +197,6 @@ export function BattleView({
         }
       }
 
-      // Update individual soldier cluster visuals
       const isPrep = phaseRef.current === 'prep';
       const snapshots: SquadVisualSnapshot[] =
         isPrep || !battleRef.current
@@ -302,19 +332,39 @@ export function BattleView({
   const totalPower = Math.max(1, hudStats.playerTroops + hudStats.enemyTroops);
   const playerRatioPct = Math.round((hudStats.playerTroops / totalPower) * 100);
 
+  const displayCards: UnitCardView[] =
+    phase === 'prep'
+      ? playerSquads.map((s) => ({
+          id: s.id,
+          name: s.name,
+          type: s.type,
+          troops: s.troops,
+          maxTroops: s.maxTroops,
+          level: s.level,
+          moralePct: 100,
+          staminaPct: 100,
+          moraleState: 'steady',
+          hasArrow: s.order.waypoints.length > 0,
+        }))
+      : liveCards;
+
   return (
     <div className="battle-viewport">
       {/* Top Floating War HUD */}
       <header className="battle-top-hud">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button onClick={handleBackClick} style={{ padding: '6px 10px' }}>
+          <button onClick={handleBackClick} style={{ padding: '6px 12px' }}>
             ← 나가기
           </button>
-          <strong className="serif" style={{ color: 'var(--gold-bright)' }}>
+          <strong className="serif" style={{ color: 'var(--gold-bright)', fontSize: '1.02rem' }}>
             {title}
           </strong>
           <span className="badge">
-            {phase === 'prep' ? '배치 · 화살표 작전' : phase === 'battle' ? '교전 중 (명령 잠금)' : '전투 종료'}
+            {phase === 'prep'
+              ? '좌클릭: 이동 · 우클릭: 화살표'
+              : phase === 'battle'
+                ? '교전 중 (명령 잠금)'
+                : '전투 종료'}
           </span>
         </div>
 
@@ -339,12 +389,14 @@ export function BattleView({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
           {phase === 'battle' && (
             <>
-              <button onClick={() => setPaused((p) => !p)}>{paused ? '▶ 재개' : '⏸ 정지'}</button>
+              <button onClick={() => setPaused((p) => !p)}>
+                {paused ? '▶ 재개' : '⏸ 정지'}
+              </button>
               <button
                 className={speed === 2 ? 'active-tab' : ''}
                 onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
               >
-                {speed}x
+                {speed}x 배속
               </button>
             </>
           )}
@@ -354,7 +406,7 @@ export function BattleView({
         </div>
       </header>
 
-      {/* Main Full-Viewport Canvas Area */}
+      {/* Spacious Full-Viewport Canvas Area */}
       <div className="battle-stage-area">
         <canvas
           ref={canvasRef}
@@ -364,146 +416,184 @@ export function BattleView({
         />
       </div>
 
-      {/* Bottom Prep Command Dock (completely hidden once battle begins for pure immersion) */}
-      {phase === 'prep' && (
-        <footer className="battle-bottom-dock">
-          <div className="dock-group">
-            <button
-              className={toolMode === 'arrow' ? 'active-tab' : ''}
-              onClick={() => setToolMode('arrow')}
-            >
-              ↗ 화살표 그리기
-            </button>
-            <button
-              className={toolMode === 'move' ? 'active-tab' : ''}
-              onClick={() => setToolMode('move')}
-            >
-              ✥ 배치 이동
-            </button>
-            <button onClick={clearAllArrows}>전체 지우기</button>
-          </div>
-
-          <div className="dock-divider" />
-
-          {selectedSquad ? (
-            <div className="dock-group">
-              <strong style={{ color: 'var(--gold-bright)', marginRight: 4 }}>
-                {selectedSquad.name}
-              </strong>
-              <span className="dock-label">이동중:</span>
-              <button
-                className={selectedSquad.order.pathMode === 'follow_path' ? 'active-tab' : ''}
-                onClick={() => updateOrderField({ pathMode: 'follow_path' })}
-              >
-                경로 우선
-              </button>
-              <button
-                className={selectedSquad.order.pathMode === 'engage_on_sight' ? 'active-tab' : ''}
-                onClick={() => updateOrderField({ pathMode: 'engage_on_sight' })}
-              >
-                교전 우선
-              </button>
-
-              <span className="dock-label" style={{ marginLeft: 6 }}>
-                완료후:
-              </span>
-              <button
-                className={selectedSquad.order.postPathMode === 'hold' ? 'active-tab' : ''}
-                onClick={() => updateOrderField({ postPathMode: 'hold' })}
-              >
-                대기
-              </button>
-              <button
-                className={selectedSquad.order.postPathMode === 'auto_engage' ? 'active-tab' : ''}
-                onClick={() => updateOrderField({ postPathMode: 'auto_engage' })}
-              >
-                자동 교전
-              </button>
-
-              <span className="dock-label" style={{ marginLeft: 6 }}>
-                진형:
-              </span>
-              {(() => {
-                const maxCols = Math.min(12, selectedSquad.maxTroops);
-                const curCols =
-                  selectedSquad.order.formationCols ??
-                  (selectedSquad.type === 'cavalry' ? 0 : 5);
-                const curRows = curCols > 0 ? Math.ceil(selectedSquad.maxTroops / curCols) : 0;
-                const wideCols = Math.min(maxCols, Math.max(6, Math.ceil(selectedSquad.maxTroops / 2)));
-                const deepCols = 2;
-                const squareCols = Math.round(Math.sqrt(selectedSquad.maxTroops));
-                return (
-                  <>
-                    <button
-                      onClick={() =>
-                        updateOrderField({
-                          formationCols: Math.max(2, (curCols || squareCols) - 1),
-                        })
-                      }
-                      title="열 줄이기 (종대)"
-                    >
-                      −
-                    </button>
-                    <span className="badge" style={{ minWidth: 52, textAlign: 'center' }}>
-                      {curCols === 0 ? '쐐기진' : `${curCols}×${curRows}`}
-                    </span>
-                    <button
-                      onClick={() =>
-                        updateOrderField({
-                          formationCols: Math.min(maxCols, (curCols || squareCols) + 1),
-                        })
-                      }
-                      title="열 늘리기 (횡대)"
-                    >
-                      +
-                    </button>
-                    <button
-                      className={curCols === wideCols ? 'active-tab' : ''}
-                      onClick={() => updateOrderField({ formationCols: wideCols })}
-                    >
-                      횡대
-                    </button>
-                    <button
-                      className={curCols === squareCols ? 'active-tab' : ''}
-                      onClick={() => updateOrderField({ formationCols: squareCols })}
-                    >
-                      방진
-                    </button>
-                    <button
-                      className={curCols === deepCols ? 'active-tab' : ''}
-                      onClick={() => updateOrderField({ formationCols: deepCols })}
-                    >
-                      종대
-                    </button>
-                    {selectedSquad.type === 'cavalry' && (
+      {/* Total War Style Bottom Command & Unit Card Panel */}
+      <footer className="tw-bottom-hud">
+        {/* Left: Prep Command Controls (or Battle Status Legend) */}
+        <div className="tw-command-panel">
+          {phase === 'prep' && selectedSquad ? (
+            <>
+              <div className="tw-cmd-row">
+                <span className="tw-cmd-title">{selectedSquad.name}</span>
+                <button
+                  className={selectedSquad.order.pathMode === 'follow_path' ? 'active-tab' : ''}
+                  onClick={() => updateOrderField({ pathMode: 'follow_path' })}
+                >
+                  경로 우선
+                </button>
+                <button
+                  className={selectedSquad.order.pathMode === 'engage_on_sight' ? 'active-tab' : ''}
+                  onClick={() => updateOrderField({ pathMode: 'engage_on_sight' })}
+                >
+                  교전 우선
+                </button>
+                <button
+                  className={selectedSquad.order.postPathMode === 'hold' ? 'active-tab' : ''}
+                  onClick={() => updateOrderField({ postPathMode: 'hold' })}
+                >
+                  완료후 대기
+                </button>
+                <button
+                  className={selectedSquad.order.postPathMode === 'auto_engage' ? 'active-tab' : ''}
+                  onClick={() => updateOrderField({ postPathMode: 'auto_engage' })}
+                >
+                  완료후 교전
+                </button>
+              </div>
+              <div className="tw-cmd-row">
+                {(() => {
+                  const maxCols = Math.min(24, selectedSquad.maxTroops);
+                  const defaultCols =
+                    selectedSquad.type === 'cavalry'
+                      ? 0
+                      : selectedSquad.type === 'heavy_infantry'
+                        ? 10
+                        : 12;
+                  const curCols = selectedSquad.order.formationCols ?? defaultCols;
+                  const curRows = curCols > 0 ? Math.ceil(selectedSquad.maxTroops / curCols) : 0;
+                  const wideCols = Math.min(maxCols, 20);
+                  const squareCols = Math.round(Math.sqrt(selectedSquad.maxTroops));
+                  const deepCols = 5;
+                  return (
+                    <>
+                      <span className="dock-label">진형</span>
                       <button
-                        className={curCols === 0 ? 'active-tab' : ''}
-                        onClick={() => updateOrderField({ formationCols: 0 })}
+                        onClick={() =>
+                          updateOrderField({
+                            formationCols: Math.max(4, (curCols || squareCols) - 2),
+                          })
+                        }
                       >
-                        쐐기
+                        −
                       </button>
-                    )}
-                  </>
-                );
-              })()}
-
-              <span className="dock-label" style={{ marginLeft: 6 }}>
-                방향:
-              </span>
-              <button onClick={() => rotateSelectedFacing(-30)}>↺</button>
-              <button onClick={resetSelectedFacing}>북쪽</button>
-              <button onClick={() => rotateSelectedFacing(30)}>↻</button>
-              <button onClick={() => updateOrderField({ waypoints: [] })}>선 지우기</button>
-            </div>
+                      <span className="badge" style={{ minWidth: 58, textAlign: 'center' }}>
+                        {curCols === 0 ? '쐐기진' : `${curCols}×${curRows}`}
+                      </span>
+                      <button
+                        onClick={() =>
+                          updateOrderField({
+                            formationCols: Math.min(maxCols, (curCols || squareCols) + 2),
+                          })
+                        }
+                      >
+                        +
+                      </button>
+                      <button
+                        className={curCols === wideCols ? 'active-tab' : ''}
+                        onClick={() => updateOrderField({ formationCols: wideCols })}
+                      >
+                        횡대
+                      </button>
+                      <button
+                        className={curCols === squareCols ? 'active-tab' : ''}
+                        onClick={() => updateOrderField({ formationCols: squareCols })}
+                      >
+                        방진
+                      </button>
+                      <button
+                        className={curCols === deepCols ? 'active-tab' : ''}
+                        onClick={() => updateOrderField({ formationCols: deepCols })}
+                      >
+                        종대
+                      </button>
+                      {selectedSquad.type === 'cavalry' && (
+                        <button
+                          className={curCols === 0 ? 'active-tab' : ''}
+                          onClick={() => updateOrderField({ formationCols: 0 })}
+                        >
+                          쐐기
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
+                <span className="dock-label" style={{ marginLeft: 4 }}>
+                  시선
+                </span>
+                <button onClick={() => rotateSelectedFacing(-30)}>↺</button>
+                <button onClick={resetSelectedFacing}>북쪽</button>
+                <button onClick={() => rotateSelectedFacing(30)}>↻</button>
+                <button onClick={() => updateOrderField({ waypoints: [] })}>선 지우기</button>
+                <button onClick={clearAllArrows}>전체 지우기</button>
+              </div>
+            </>
           ) : (
-            <span className="subtext">하단 아군 부대를 클릭하거나 드래그해 작전을 지시하세요.</span>
+            <div className="subtext" style={{ padding: '4px 6px', lineHeight: 1.5 }}>
+              {phase === 'prep'
+                ? '하단 부대 카드나 전장의 부대를 클릭해 진형과 전술을 설정하세요.'
+                : '전투가 시작되어 명령이 잠겼습니다. 부대 카드에서 실시간 병력과 사기를 확인하세요.'}
+            </div>
           )}
+        </div>
 
-          <button className="war-cta" onClick={startBattle} style={{ padding: '10px 22px' }}>
-            전투 개시 ⚔
-          </button>
-        </footer>
-      )}
+        {/* Center: Total War Unit Cards Tray */}
+        <div className="tw-unit-cards">
+          {displayCards.map((card) => {
+            const isSelected = phase === 'prep' && card.id === selectedSquadId;
+            const isRout = card.moraleState === 'routing' || card.moraleState === 'shattered';
+            return (
+              <div
+                key={card.id}
+                className={`tw-unit-card ${isSelected ? 'selected' : ''} ${isRout ? 'routing' : ''}`}
+                onClick={() => phase === 'prep' && setSelectedSquadId(card.id)}
+              >
+                <div className="tw-card-top">
+                  <span className="tw-card-icon">{SHAPE_ICON[card.type]}</span>
+                  <span className="tw-card-lv">Lv{card.level}</span>
+                </div>
+                <div className="tw-card-troops">
+                  {card.troops}
+                  <span>/{card.maxTroops}</span>
+                </div>
+                <div className="tw-card-name">{card.name}</div>
+                <div className="tw-card-bars">
+                  <div className="tw-bar-bg">
+                    <div
+                      className="tw-bar-morale"
+                      style={{
+                        width: `${card.moralePct}%`,
+                        background:
+                          card.moraleState === 'steady'
+                            ? '#22c55e'
+                            : card.moraleState === 'wavering'
+                              ? '#f59e0b'
+                              : '#ef4444',
+                      }}
+                    />
+                  </div>
+                  <div className="tw-bar-bg">
+                    <div className="tw-bar-stamina" style={{ width: `${card.staminaPct}%` }} />
+                  </div>
+                </div>
+                {phase === 'prep' && card.hasArrow && <span className="tw-arrow-dot">↗</span>}
+                {isRout && <div className="tw-rout-stamp">패주</div>}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Right: Prominent Start Battle CTA */}
+        <div className="tw-action-panel">
+          {phase === 'prep' ? (
+            <button className="war-cta tw-start-btn" onClick={startBattle}>
+              전투 개시 ⚔
+            </button>
+          ) : (
+            <div className="subtext" style={{ textAlign: 'center', fontWeight: 700 }}>
+              {phase === 'battle' ? '교전 진행 중' : '전투 종료'}
+            </div>
+          )}
+        </div>
+      </footer>
 
       {/* Dramatic Settlement Overlay */}
       {phase === 'ended' && localSummary && (
@@ -527,7 +617,7 @@ export function BattleView({
                   <span>전리품 / 용병 보수</span>
                   <strong style={{ color: 'var(--gold-bright)' }}>
                     +{settlementReport.goldEarned} G
-                    {settlementReport.wasReplay ? ' (재도전 보상)' : ''}
+                    {settlementReport.wasReplay ? ' (재의뢰 보상)' : ''}
                   </strong>
                 </div>
                 <div className="stat-line">

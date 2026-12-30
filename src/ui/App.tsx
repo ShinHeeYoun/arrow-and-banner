@@ -38,10 +38,10 @@ type AppScreen =
       enemySquads: SquadSetup[];
     };
 
-// Vertical battlefield: Player Bottom (y=650, facing North -PI/2), Enemy Top (facing South +PI/2)
+// Vertical 1600x960 battlefield: Player Bottom (y=790, facing North -PI/2), Enemy Top (facing South +PI/2)
 function buildCampaignDeploy(campaign: CampaignState, stage: CampaignStage) {
   const count = campaign.roster.length;
-  const spacing = Math.min(130, (ARENA_WIDTH - 240) / Math.max(1, count));
+  const spacing = Math.min(180, (ARENA_WIDTH - 320) / Math.max(1, count));
   const startX = ARENA_WIDTH / 2 - ((count - 1) * spacing) / 2;
 
   const playerSquads: SquadSetup[] = campaign.roster.map((sq, idx) => ({
@@ -49,7 +49,7 @@ function buildCampaignDeploy(campaign: CampaignState, stage: CampaignStage) {
     name: sq.name,
     team: 'player',
     type: sq.type,
-    position: { x: Math.round(startX + idx * spacing), y: 650 },
+    position: { x: Math.round(startX + idx * spacing), y: 790 },
     facing: -Math.PI / 2,
     troops: sq.troops,
     maxTroops: sq.maxTroops,

@@ -227,8 +227,6 @@ export function StageSelectStep({
         <div className="notice-board-grid">
           {CAMPAIGN_STAGES.map((stage, idx) => {
             const cleared = campaign.clearedStageIds.includes(stage.id);
-            const unlocked =
-              idx === 0 || campaign.clearedStageIds.includes(CAMPAIGN_STAGES[idx - 1].id);
             const selected = stage.id === selectedStageId;
             const replayGold = Math.round(stage.winGold * 0.6);
             const layout = PAPER_LAYOUT[idx % PAPER_LAYOUT.length];
@@ -240,7 +238,7 @@ export function StageSelectStep({
             return (
               <article
                 key={stage.id}
-                className={`contract-paper ${unlocked ? '' : 'locked'} ${selected ? 'selected' : ''}`}
+                className={`contract-paper ${selected ? 'selected' : ''}`}
                 style={
                   {
                     '--tilt': layout.tilt,
@@ -249,7 +247,7 @@ export function StageSelectStep({
                     '--base-z': layout.z,
                   } as CSSProperties
                 }
-                onClick={() => unlocked && onPickStage(stage)}
+                onClick={() => onPickStage(stage)}
               >
                 <div className="paper-pin" />
                 <div>
@@ -266,14 +264,10 @@ export function StageSelectStep({
                       [{stage.difficulty}]
                     </span>
                   </div>
-                  <div className="contract-body">
-                    {unlocked ? stage.description : '이전 의뢰를 완수해야 봉인이 해제됩니다.'}
+                  <div className="contract-body">{stage.description}</div>
+                  <div className="contract-enemies">
+                    적군 {stage.enemies.length}부대: {enemySummary}
                   </div>
-                  {unlocked && (
-                    <div className="contract-enemies">
-                      적군 {stage.enemies.length}부대: {enemySummary}
-                    </div>
-                  )}
                 </div>
 
                 <div className="contract-reward">
