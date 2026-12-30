@@ -309,7 +309,7 @@ function drawArmedSoldier(
 ): void {
   const cos = Math.cos(a.facing);
   const sin = Math.sin(a.facing);
-  const thrust = a.inMelee ? Math.max(0, Math.sin(time * 10 + a.phase)) * 3.0 : 0;
+  const thrust = a.inMelee ? Math.max(0, Math.sin(time * 5.2 + a.phase)) * 2.2 : 0;
 
   if (type === 'heavy_infantry') {
     // 1. Long gleaming spear/pike pointing forward along facing
@@ -401,14 +401,6 @@ function drawSquadBanner(ctx: CanvasRenderingContext2D, u: DrawableUnit, isSelec
     ctx.setLineDash([8, 5]);
     ctx.stroke();
     ctx.setLineDash([]);
-  }
-
-  if (u.chargeFlash) {
-    ctx.beginPath();
-    ctx.arc(u.position.x, u.position.y, u.radius + 16, 0, Math.PI * 2);
-    ctx.strokeStyle = '#fb923c';
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
   }
 
   // Total War-style floating pennant banner
@@ -538,17 +530,9 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
   const selectedSet = new Set(selectedSquadIds);
 
   ctx.save();
-  // Apply camera zoom/pan + cavalry charge screen shake
-  const shakeX =
-    soldierManager.shakeIntensity > 0.2
-      ? Math.sin(soldierManager.time * 55) * soldierManager.shakeIntensity
-      : 0;
-  const shakeY =
-    soldierManager.shakeIntensity > 0.2
-      ? Math.cos(soldierManager.time * 47) * soldierManager.shakeIntensity
-      : 0;
+  // Clean camera zoom/pan (no arcade screen shake)
   ctx.scale(camera.zoom, camera.zoom);
-  ctx.translate(-camera.panX + shakeX / camera.zoom, -camera.panY + shakeY / camera.zoom);
+  ctx.translate(-camera.panX, -camera.panY);
 
   drawWarMapBackground(ctx, phase);
   drawTerrainZones(ctx, terrains);
@@ -629,27 +613,15 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     }
   }
 
-  // 5. Dust, shockwaves & steel clash sparks
+  // 5. Subtle ground dust from moving cavalry (no arcade sparks/explosions)
   for (const p of soldierManager.particles) {
-    const alpha = Math.max(0, 1 - p.life / p.maxLife);
+    const alpha = Math.max(0, 1 - p.life / p.maxLife) * 0.32;
     ctx.save();
     ctx.globalAlpha = alpha;
-    if (p.kind === 'spark') {
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size || 2.4, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (p.kind === 'shock') {
-      ctx.fillStyle = 'rgba(214, 188, 145, 0.52)';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size + p.life * 16, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillStyle = 'rgba(214, 196, 165, 0.45)';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4 + p.life * 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = '#c8b89a';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size + p.life * 4, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 

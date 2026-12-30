@@ -82,7 +82,7 @@ describe('soldierVisuals individual soldier clusters', () => {
     expect(agents.filter((a) => !a.alive)).toHaveLength(6);
   });
 
-  it('applies physical knockback velocity and screen shake on cavalry charge impact', () => {
+  it('applies grounded physical shove to front-rank defender soldiers on charge impact', () => {
     const mgr = createSoldierVisualManager();
     syncAndStepSoldiers(
       mgr,
@@ -105,11 +105,9 @@ describe('soldierVisuals individual soldier clusters', () => {
       true,
     );
 
-    triggerChargeImpact(mgr, { x: 600, y: 460 }, 'def', 1.2);
+    triggerChargeImpact(mgr, { x: 600, y: 455 }, 'def', 1.0);
 
-    expect(mgr.shakeIntensity).toBeGreaterThan(5);
-    const knocked = mgr.squads.get('def')!.filter((a) => a.knockbackTimer > 0);
-    expect(knocked.length).toBeGreaterThan(10);
-    expect(mgr.particles.length).toBeGreaterThan(5);
+    const shoved = mgr.squads.get('def')!.filter((a) => a.knockbackTimer > 0);
+    expect(shoved.length).toBeGreaterThan(5);
   });
 });
