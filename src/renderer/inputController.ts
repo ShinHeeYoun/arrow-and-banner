@@ -1,0 +1,112 @@
+import { ARENA_HEIGHT, ARENA_WIDTH, UNIT_STATS } from '../engine/constants';
+import { SquadSetup, Vec2 } from '../engine/types';
+import {
+  BattlePhase,
+  canMutateOrders,
+  clampToArena,
+  clampToDeployZone,
+  hitTestSquad,
+  simplifyWaypoints,
+} from './inputHelpers';
+
+export type PrepToolMode = 'arrow' | 'move';
+
+export interface CanvasInputCallbacks {
+  getPhase: () => BattlePhase;
+  getToolMode: () => PrepToolMode;
+  getPlayerSquads: () => SquadSetup[];
+  onSelectSquad: (squadId: string | null) => void;
+  onMoveSquad: (squadId: string, pos: Vec2) => void;
+  onSetWaypoints: (squadId: string, waypoints: Vec2[]) => void;
+  onDragPreview: (squadId: string | null, points: Vec2[] | null) => void;
+}
+
+function getCanvasPoint(canvas: HTMLCanvasElement, e: PointerEvent): Vec2 {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = ARENA_WIDTH / rect.width;
+  const scaleY = ARENA_HEIGHT / rect.height;
+  return {
+    x: (e.clientX - rect.left) * scaleX,
+    y: (e.clientY - rect.top) * scaleY,
+  };
+}
+
+export function attachCanvasInput(
+  canvas: HTMLCanvasElement,
+  cb: CanvasInputCallbacks,
+): () => void {
+  let draggingSquadId: string | null = null;
+  let dragAction: 'arrow' | 'move' | null = null;
+  let rawPath: Vec2[] = [];
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (!canMutateOrders(cb.getPhase())) return;
+    const pt = getCanvasPoint(canvas, e);
+    const squads = cb.getPlayerSquads().map((s) => ({
+      id: s.id,
+      position: s.position,
+      radius: UNIT_STATS[s.type].radius,
+    }));
+    const hitId = hitTestSquad(pt, squads);
+    cb.onSelectSquad(hitId);
+    if (!hitId) return;
+
+    draggingSquadId = hitId;
+    dragAction = e.shiftKey || cb.getToolMode() === 'move' ? 'move' : 'arrow';
+    canvas.setPointerCapture(e.pointerId);
+
+    if (dragAction === 'arrow') {
+      const squad = cb.getPlayerSquads().find((s) => s.id === hitId);
+      rawPath = squad ? [{ ...squad.position }, pt] : [pt];
+      cb.onDragPreview(hitId, rawPath);
+    }
+  };
+
+  const onPointerMove = (e: PointerEvent) => {
+    if (!draggingSquadId || !canMutateOrders(cb.getPhase())) return;
+    const pt = getCanvasPoint(canvas, e);
+
+    if (dragAction === 'move') {
+      const squad = cb.getPlayerSquads().find((s) => s.id === draggingSquadId);
+      if (!squad) return;
+      const radius = UNIT_STATS[squad.type].radius;
+      cb.onMoveSquad(draggingSquadId, clampToDeployZone(pt, radius));
+    } else if (dragAction === 'arrow') {
+      const clamped = clampToArena(pt, 16);
+      const prev = rawPath[rawPath.length - 1];
+      if (!prev || Math.hypot(clamped.x - prev.x, clamped.y - prev.y) >= 8) {
+        rawPath = [...rawPath, clamped];
+        cb.onDragPreview(draggingSquadId, rawPath);
+      }
+    }
+  };
+
+  const finishDrag = (e: PointerEvent) => {
+    if (!draggingSquadId) return;
+    if (dragAction === 'arrow' && canMutateOrders(cb.getPhase())) {
+      const simplified = simplifyWaypoints(rawPath);
+      if (simplified.length > 0) {
+        cb.onSetWaypoints(draggingSquadId, simplified);
+      }
+    }
+    cb.onDragPreview(null, null);
+    if (canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
+    draggingSquadId = null;
+    dragAction = null;
+    rawPath = [];
+  };
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', finishDrag);
+  canvas.addEventListener('pointercancel', finishDrag);
+
+  return () => {
+    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointermove', onPointerMove);
+    canvas.removeEventListener('pointerup', finishDrag);
+    canvas.removeEventListener('pointercancel', finishDrag);
+  };
+}

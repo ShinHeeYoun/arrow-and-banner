@@ -1,0 +1,58 @@
+import { describe, it, expect } from 'vitest';
+import { ARENA_HEIGHT } from '../../engine/constants';
+import {
+  PLAYER_DEPLOY_MAX_X,
+  canMutateOrders,
+  clampToDeployZone,
+  hitTestSquad,
+  simplifyWaypoints,
+} from '../../renderer/inputHelpers';
+
+describe('renderer input helpers', () => {
+  it('collapses jittery <12px drag points and ignores sub-threshold taps', () => {
+    // Sub-threshold tap / micro drag
+    const tap = simplifyWaypoints([
+      { x: 100, y: 100 },
+      { x: 103, y: 102 },
+      { x: 105, y: 104 },
+    ]);
+    expect(tap).toEqual([]);
+
+    // Valid drag with dense intermediate points
+    const drag = simplifyWaypoints([
+      { x: 100, y: 100 },
+      { x: 104, y: 100 },
+      { x: 109, y: 100 },
+      { x: 140, y: 100 },
+      { x: 145, y: 102 },
+      { x: 200, y: 140 },
+    ]);
+    expect(drag.length).toBeLessThanOrEqual(3);
+    expect(drag[drag.length - 1]).toEqual({ x: 200, y: 140 });
+  });
+
+  it('clamps squad deployment coordinates within player deploy zone', () => {
+    const clamped = clampToDeployZone({ x: 900, y: -50 }, 22);
+    expect(clamped.x).toBe(PLAYER_DEPLOY_MAX_X - 22);
+    expect(clamped.y).toBe(22);
+
+    const clampedBottom = clampToDeployZone({ x: -10, y: ARENA_HEIGHT + 100 }, 22);
+    expect(clampedBottom.x).toBe(22);
+    expect(clampedBottom.y).toBe(ARENA_HEIGHT - 22);
+  });
+
+  it('locks order mutations once battle starts or ends', () => {
+    expect(canMutateOrders('prep')).toBe(true);
+    expect(canMutateOrders('battle')).toBe(false);
+    expect(canMutateOrders('ended')).toBe(false);
+  });
+
+  it('finds clicked squad within radius', () => {
+    const squads = [
+      { id: 'a', position: { x: 100, y: 100 }, radius: 22 },
+      { id: 'b', position: { x: 200, y: 200 }, radius: 22 },
+    ];
+    expect(hitTestSquad({ x: 110, y: 105 }, squads)).toBe('a');
+    expect(hitTestSquad({ x: 300, y: 300 }, squads)).toBeNull();
+  });
+});
