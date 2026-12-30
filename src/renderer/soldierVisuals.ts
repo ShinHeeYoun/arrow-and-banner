@@ -8,10 +8,10 @@ export interface SoldierAgent {
   vy: number;
   facing: number;
   alive: boolean;
+  inMelee: boolean;
   slotLocalX: number; // local forward (+x) offset in formation
   slotLocalY: number; // local lateral (+y) offset in formation
   phase: number;
-  lungeTimer: number;
   deathTime: number;
 }
 
@@ -48,9 +48,8 @@ export interface SoldierVisualManager {
 }
 
 /**
- * Generates formation local offsets (+x is forward along facing, +y is lateral right).
- * - If formationCols >= 1 is provided, arranges in exact cols x rows rectangle (횡대/방진/종대).
- * - Otherwise cavalry defaults to sharp wedge, infantry/heavy to 5-wide block.
+ * Generates formation local offsets (+x forward along facing, +y lateral right)
+ * sized for 80-120 soldier regiments.
  */
 export function computeFormationSlots(
   type: UnitType,
@@ -61,14 +60,14 @@ export function computeFormationSlots(
   if (count <= 0) return slots;
 
   if (type === 'cavalry' && (!formationCols || formationCols <= 0)) {
-    // Classic cavalry wedge formation: rows of 1, 2, 3, 3, 3...
+    // Grand cavalry wedge for 80 riders
     let placed = 0;
     let row = 0;
     while (placed < count) {
-      const colsInRow = Math.min(row + 1, 4, count - placed);
-      const localX = 14 - row * 11;
+      const colsInRow = Math.min(2 + row * 2, 14, count - placed);
+      const localX = 30 - row * 7.8;
       for (let c = 0; c < colsInRow; c++) {
-        const localY = (c - (colsInRow - 1) / 2) * 13;
+        const localY = (c - (colsInRow - 1) / 2) * 8.2;
         slots.push({ x: localX, y: localY });
         placed++;
       }
@@ -77,17 +76,17 @@ export function computeFormationSlots(
     return slots;
   }
 
-  const defaultCols = type === 'cavalry' ? 4 : 5;
-  const cols = Math.max(1, Math.min(count, Math.round(formationCols || defaultCols)));
+  const defaultCols = type === 'cavalry' ? 10 : type === 'heavy_infantry' ? 10 : 12;
+  const cols = Math.max(2, Math.min(count, Math.round(formationCols || defaultCols)));
   const rows = Math.ceil(count / cols);
-  const colSpacing = type === 'cavalry' ? 12 : type === 'heavy_infantry' ? 9.5 : 10.5;
-  const rowSpacing = type === 'cavalry' ? 12 : type === 'heavy_infantry' ? 9 : 10.5;
+  const colSpacing = type === 'cavalry' ? 7.8 : type === 'heavy_infantry' ? 6.2 : 6.6;
+  const rowSpacing = type === 'cavalry' ? 7.8 : type === 'heavy_infantry' ? 6.0 : 6.4;
 
   for (let i = 0; i < count; i++) {
     const r = Math.floor(i / cols);
     const c = i % cols;
     const colsInThisRow = r === rows - 1 ? count - r * cols : cols;
-    const localX = ((rows - 1) / 2 - r) * rowSpacing; // front rank has positive localX
+    const localX = ((rows - 1) / 2 - r) * rowSpacing;
     const localY = (c - (colsInThisRow - 1) / 2) * colSpacing;
     slots.push({ x: localX, y: localY });
   }
@@ -130,7 +129,6 @@ export function syncAndStepSoldiers(
   manager.time += dt;
   const byId = new Map(squads.map((s) => [s.id, s]));
 
-  // Initialize any unseen squad or update formation slots if formationCols changed
   for (const sq of squads) {
     let agents = manager.squads.get(sq.id);
     const fKey = `${sq.type}:${sq.maxTroops}:${sq.formationCols ?? 0}`;
@@ -146,10 +144,10 @@ export function syncAndStepSoldiers(
           vy: 0,
           facing: sq.facing,
           alive: i < sq.troops,
+          inMelee: false,
           slotLocalX: slot.x,
           slotLocalY: slot.y,
           phase: hashSeed(sq.id, i) * Math.PI * 2,
-          lungeTimer: 0,
           deathTime: -1,
         };
       });
@@ -178,6 +176,7 @@ export function syncAndStepSoldiers(
         if (toKill <= 0) break;
         if (a.alive) {
           a.alive = false;
+          a.inMelee = false;
           a.deathTime = manager.time;
           toKill--;
         }
@@ -196,87 +195,92 @@ export function syncAndStepSoldiers(
     const engagedEnemy = sq.engagedTargetId ? byId.get(sq.engagedTargetId) : null;
     const enemyAgents = engagedEnemy ? manager.squads.get(engagedEnemy.id) : null;
     const isRouting = sq.moraleState === 'routing' || sq.moraleState === 'shattered';
+    const cos = Math.cos(sq.facing);
+    const sin = Math.sin(sq.facing);
+    const enemyStep = enemyAgents ? Math.max(1, Math.floor(enemyAgents.length / 10)) : 1;
 
     for (const a of agents) {
       if (!a.alive) continue;
+      a.inMelee = false;
 
-      // Compute desired world slot
-      let target = toWorldSlot(sq.position, sq.facing, a.slotLocalX, a.slotLocalY);
+      let tx = sq.position.x + a.slotLocalX * cos - a.slotLocalY * sin;
+      let ty = sq.position.y + a.slotLocalX * sin + a.slotLocalY * cos;
 
       if (isPrep) {
-        // Crisp immediate formation snap during prep drag/rotation
-        a.x += (target.x - a.x) * Math.min(1, dt * 18);
-        a.y += (target.y - a.y) * Math.min(1, dt * 18);
+        const lerp = Math.min(1, dt * 18);
+        a.x += (tx - a.x) * lerp;
+        a.y += (ty - a.y) * lerp;
         a.facing = sq.facing;
         continue;
       }
 
       if (isRouting) {
-        // Scatter wildly in panic while fleeing
-        const scatterAngle = a.phase + Math.sin(manager.time * 3 + a.phase) * 0.6;
-        const scatterR = 10 + (a.index % 5) * 3.5;
-        target = {
-          x: target.x + Math.cos(scatterAngle) * scatterR,
-          y: target.y + Math.sin(scatterAngle) * scatterR,
-        };
+        const scatterAngle = a.phase + Math.sin(manager.time * 2.5 + a.phase) * 0.6;
+        const scatterR = 14 + (a.index % 7) * 4;
+        tx += Math.cos(scatterAngle) * scatterR;
+        ty += Math.sin(scatterAngle) * scatterR;
+        a.facing = sq.facing;
       } else if (engagedEnemy && enemyAgents) {
-        // Individual melee clashing: drift slightly toward nearest living enemy soldier
-        let nearestEnemy: SoldierAgent | null = null;
-        let bestD = Infinity;
-        for (let k = 0; k < enemyAgents.length; k += 2) {
+        a.inMelee = true;
+        // Sampled nearest living enemy soldier for fast 60fps clashing
+        let nearestX = engagedEnemy.position.x;
+        let nearestY = engagedEnemy.position.y;
+        let bestD2 = Infinity;
+        for (let k = a.index % enemyStep; k < enemyAgents.length; k += enemyStep) {
           const ea = enemyAgents[k];
           if (!ea.alive) continue;
-          const d = Math.hypot(ea.x - a.x, ea.y - a.y);
-          if (d < bestD) {
-            bestD = d;
-            nearestEnemy = ea;
+          const dx = ea.x - a.x;
+          const dy = ea.y - a.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            nearestX = ea.x;
+            nearestY = ea.y;
           }
         }
-        if (nearestEnemy && bestD < 75) {
-          const pull = a.index < 8 ? 0.52 : 0.25;
-          const lunge = Math.sin(manager.time * 9 + a.phase) * 3.5;
-          const ang = Math.atan2(nearestEnemy.y - a.y, nearestEnemy.x - a.x);
-          target = {
-            x: target.x * (1 - pull) + nearestEnemy.x * pull + Math.cos(ang) * lunge,
-            y: target.y * (1 - pull) + nearestEnemy.y * pull + Math.sin(ang) * lunge,
-          };
+        if (bestD2 < 110 * 110) {
+          const pull = a.index < 24 ? 0.45 : 0.2;
+          const lunge = Math.sin(manager.time * 8 + a.phase) * 2.8;
+          const ang = Math.atan2(nearestY - a.y, nearestX - a.x);
+          tx = tx * (1 - pull) + nearestX * pull + Math.cos(ang) * lunge;
+          ty = ty * (1 - pull) + nearestY * pull + Math.sin(ang) * lunge;
           a.facing = ang;
 
-          // Occasional metallic clash spark
-          if (bestD < 16 && manager.particles.length < 90 && Math.sin(manager.time * 17 + a.phase * 13) > 0.96) {
-            const mx = (a.x + nearestEnemy.x) * 0.5;
-            const my = (a.y + nearestEnemy.y) * 0.5;
+          if (
+            bestD2 < 16 * 16 &&
+            manager.particles.length < 110 &&
+            Math.sin(manager.time * 17 + a.phase * 13) > 0.975
+          ) {
             manager.particles.push({
-              x: mx,
-              y: my,
-              vx: Math.cos(a.phase * 7) * 45,
-              vy: Math.sin(a.phase * 7) * 45,
+              x: (a.x + nearestX) * 0.5,
+              y: (a.y + nearestY) * 0.5,
+              vx: Math.cos(a.phase * 7) * 42,
+              vy: Math.sin(a.phase * 7) * 42,
               life: 0,
-              maxLife: 0.24,
+              maxLife: 0.22,
               kind: 'spark',
             });
           }
         }
       } else if (sq.isMoving) {
-        // Subtle organic march bobbing
-        const bob = Math.sin(manager.time * 7 + a.phase) * 2.2;
-        target.x += Math.cos(sq.facing + Math.PI / 2) * bob;
-        target.y += Math.sin(sq.facing + Math.PI / 2) * bob;
+        const bob = Math.sin(manager.time * 6 + a.phase) * 1.6;
+        tx += -sin * bob;
+        ty += cos * bob;
         a.facing = sq.facing;
 
-        // Cavalry hoof dust
         if (
           sq.type === 'cavalry' &&
-          manager.particles.length < 90 &&
-          Math.sin(manager.time * 13 + a.phase * 11) > 0.94
+          a.index % 4 === 0 &&
+          manager.particles.length < 110 &&
+          Math.sin(manager.time * 13 + a.phase * 11) > 0.96
         ) {
           manager.particles.push({
-            x: a.x - Math.cos(sq.facing) * 6,
-            y: a.y - Math.sin(sq.facing) * 6,
-            vx: -Math.cos(sq.facing) * 14,
-            vy: -Math.sin(sq.facing) * 14,
+            x: a.x - cos * 5,
+            y: a.y - sin * 5,
+            vx: -cos * 12,
+            vy: -sin * 12,
             life: 0,
-            maxLife: 0.45,
+            maxLife: 0.42,
             kind: 'dust',
           });
         }
@@ -284,17 +288,15 @@ export function syncAndStepSoldiers(
         a.facing = sq.facing;
       }
 
-      // Spring-damped individual steering
-      const stiffness = isRouting ? 5.5 : 8.5;
+      const stiffness = isRouting ? 4.8 : 7.5;
       const damping = 0.82;
-      a.vx = (a.vx + (target.x - a.x) * stiffness * dt * 10) * damping;
-      a.vy = (a.vy + (target.y - a.y) * stiffness * dt * 10) * damping;
+      a.vx = (a.vx + (tx - a.x) * stiffness * dt * 10) * damping;
+      a.vy = (a.vy + (ty - a.y) * stiffness * dt * 10) * damping;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
     }
   }
 
-  // Update sparks & dust
   for (let i = manager.particles.length - 1; i >= 0; i--) {
     const p = manager.particles[i];
     p.life += dt;

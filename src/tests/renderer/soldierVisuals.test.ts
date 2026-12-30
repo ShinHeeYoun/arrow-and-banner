@@ -7,17 +7,17 @@ import {
 
 describe('soldierVisuals individual soldier clusters', () => {
   it('generates distinct formation slots matching unit troop count', () => {
-    const heavySlots = computeFormationSlots('heavy_infantry', 20);
-    const cavSlots = computeFormationSlots('cavalry', 12);
-    expect(heavySlots).toHaveLength(20);
-    expect(cavSlots).toHaveLength(12);
+    const heavySlots = computeFormationSlots('heavy_infantry', 100);
+    const cavSlots = computeFormationSlots('cavalry', 80);
+    expect(heavySlots).toHaveLength(100);
+    expect(cavSlots).toHaveLength(80);
     // Cavalry wedge front rider leads the rest along +x
     expect(cavSlots[0].x).toBeGreaterThan(cavSlots[cavSlots.length - 1].x);
   });
 
   it('supports custom formationCols for wide line (횡대) vs deep column (종대)', () => {
-    const wideLine = computeFormationSlots('heavy_infantry', 20, 10); // 10x2 횡대
-    const deepCol = computeFormationSlots('heavy_infantry', 20, 2); // 2x10 종대
+    const wideLine = computeFormationSlots('heavy_infantry', 100, 20); // 20x5 횡대
+    const deepCol = computeFormationSlots('heavy_infantry', 100, 5); // 5x20 종대
 
     const wideSpreadY = Math.max(...wideLine.map((p) => p.y)) - Math.min(...wideLine.map((p) => p.y));
     const wideDepthX = Math.max(...wideLine.map((p) => p.x)) - Math.min(...wideLine.map((p) => p.x));

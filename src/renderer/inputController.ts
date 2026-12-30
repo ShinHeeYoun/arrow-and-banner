@@ -10,11 +10,8 @@ import {
   simplifyWaypoints,
 } from './inputHelpers';
 
-export type PrepToolMode = 'arrow' | 'move';
-
 export interface CanvasInputCallbacks {
   getPhase: () => BattlePhase;
-  getToolMode: () => PrepToolMode;
   getPlayerSquads: () => SquadSetup[];
   onSelectSquad: (squadId: string | null) => void;
   onMoveSquad: (squadId: string, pos: Vec2) => void;
@@ -33,6 +30,11 @@ function getCanvasPoint(canvas: HTMLCanvasElement, e: PointerEvent): Vec2 {
   };
 }
 
+/**
+ * Total War-style intuitive controls during prep phase:
+ * - Left-click / Left-drag on squad: select & move squad within bottom deploy zone
+ * - Right-drag from squad: draw arrow path directly (no mode toggle needed!)
+ */
 export function attachCanvasInput(
   canvas: HTMLCanvasElement,
   cb: CanvasInputCallbacks,
@@ -43,9 +45,14 @@ export function attachCanvasInput(
   let hasDraggedArrow = false;
   let rawPath: Vec2[] = [];
 
+  const onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+  };
+
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 2) return;
     if (!canMutateOrders(cb.getPhase())) return;
+
     const pt = getCanvasPoint(canvas, e);
     const squads = cb.getPlayerSquads().map((s) => ({
       id: s.id,
@@ -59,7 +66,8 @@ export function attachCanvasInput(
     draggingSquadId = hitId;
     pointerDownPt = pt;
     hasDraggedArrow = false;
-    dragAction = e.shiftKey || cb.getToolMode() === 'move' ? 'move' : 'arrow';
+    // Right-click (button 2) = draw arrow; Left-click (button 0) = move squad
+    dragAction = e.button === 2 ? 'arrow' : 'move';
     canvas.setPointerCapture(e.pointerId);
 
     if (dragAction === 'arrow') {
@@ -82,9 +90,9 @@ export function attachCanvasInput(
         if (!pointerDownPt || !hasExceededDragThreshold(pointerDownPt, pt)) return;
         hasDraggedArrow = true;
       }
-      const clamped = clampToArena(pt, 16);
+      const clamped = clampToArena(pt, 20);
       const prev = rawPath[rawPath.length - 1];
-      if (!prev || Math.hypot(clamped.x - prev.x, clamped.y - prev.y) >= 8) {
+      if (!prev || Math.hypot(clamped.x - prev.x, clamped.y - prev.y) >= 10) {
         rawPath = [...rawPath, clamped];
         cb.onDragPreview(draggingSquadId, rawPath);
       }
@@ -110,12 +118,14 @@ export function attachCanvasInput(
     rawPath = [];
   };
 
+  canvas.addEventListener('contextmenu', onContextMenu);
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', finishDrag);
   canvas.addEventListener('pointercancel', finishDrag);
 
   return () => {
+    canvas.removeEventListener('contextmenu', onContextMenu);
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);
     canvas.removeEventListener('pointerup', finishDrag);

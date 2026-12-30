@@ -1,4 +1,10 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, FATIGUE_MODIFIERS, UNIT_STATS } from '../engine/constants';
+import {
+  ARC_THRESHOLDS,
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  FATIGUE_MODIFIERS,
+  UNIT_STATS,
+} from '../engine/constants';
 import { BattleState, SquadOrder, SquadSetup, SquadState, UnitType, Vec2 } from '../engine/types';
 import { BattlePhase, PLAYER_DEPLOY_MIN_Y } from './inputHelpers';
 import { SoldierAgent, SoldierVisualManager } from './soldierVisuals';
@@ -36,57 +42,53 @@ interface DrawableUnit {
 }
 
 function drawWarMapBackground(ctx: CanvasRenderingContext2D, phase: BattlePhase): void {
-  // Deep oiled parchment / war-table surface
   const grad = ctx.createRadialGradient(
     ARENA_WIDTH / 2,
     ARENA_HEIGHT / 2,
-    80,
+    120,
     ARENA_WIDTH / 2,
     ARENA_HEIGHT / 2,
     ARENA_WIDTH * 0.72,
   );
-  grad.addColorStop(0, '#2a2620');
-  grad.addColorStop(0.65, '#211d18');
-  grad.addColorStop(1, '#15120f');
+  grad.addColorStop(0, '#2c2821');
+  grad.addColorStop(0.65, '#221e18');
+  grad.addColorStop(1, '#14110e');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
 
-  // Subtle topographic contour rings for tactical terrain immersion
   ctx.save();
   ctx.strokeStyle = 'rgba(212, 168, 83, 0.055)';
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.4;
   const hills = [
-    { x: 260, y: 310, rx: 160, ry: 95 },
-    { x: 930, y: 420, rx: 185, ry: 110 },
-    { x: 600, y: 210, rx: 220, ry: 70 },
+    { x: 340, y: 400, rx: 210, ry: 120 },
+    { x: 1240, y: 500, rx: 240, ry: 135 },
+    { x: 800, y: 240, rx: 280, ry: 90 },
   ];
   for (const h of hills) {
     for (const scale of [1, 0.7, 0.42]) {
       ctx.beginPath();
-      ctx.ellipse(h.x, h.y, h.rx * scale, h.ry * scale, 0.15, 0, Math.PI * 2);
+      ctx.ellipse(h.x, h.y, h.rx * scale, h.ry * scale, 0.14, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
 
-  // Fine tactical map grid
-  ctx.strokeStyle = 'rgba(232, 220, 196, 0.045)';
+  ctx.strokeStyle = 'rgba(232, 220, 196, 0.04)';
   ctx.lineWidth = 1;
-  for (let x = 0; x <= ARENA_WIDTH; x += 60) {
+  for (let x = 0; x <= ARENA_WIDTH; x += 80) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x, ARENA_HEIGHT);
     ctx.stroke();
   }
-  for (let y = 0; y <= ARENA_HEIGHT; y += 60) {
+  for (let y = 0; y <= ARENA_HEIGHT; y += 80) {
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(ARENA_WIDTH, y);
     ctx.stroke();
   }
 
-  // Horizontal no-man's-land center line
-  ctx.strokeStyle = 'rgba(212, 168, 83, 0.18)';
-  ctx.setLineDash([8, 8]);
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.16)';
+  ctx.setLineDash([10, 10]);
   ctx.beginPath();
   ctx.moveTo(0, ARENA_HEIGHT / 2);
   ctx.lineTo(ARENA_WIDTH, ARENA_HEIGHT / 2);
@@ -94,39 +96,71 @@ function drawWarMapBackground(ctx: CanvasRenderingContext2D, phase: BattlePhase)
   ctx.setLineDash([]);
 
   // Compass rose watermark top-left
-  ctx.strokeStyle = 'rgba(212, 168, 83, 0.22)';
-  ctx.fillStyle = 'rgba(212, 168, 83, 0.32)';
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.25)';
+  ctx.fillStyle = 'rgba(212, 168, 83, 0.36)';
   ctx.beginPath();
-  ctx.arc(46, 46, 18, 0, Math.PI * 2);
+  ctx.arc(54, 54, 22, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.font = 'bold 11px Georgia, serif';
+  ctx.font = 'bold 13px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('N', 46, 24);
+  ctx.fillText('N', 54, 27);
   ctx.restore();
 
-  // Bottom player deployment zone during prep
   if (phase === 'prep') {
     ctx.save();
-    ctx.fillStyle = 'rgba(43, 91, 132, 0.15)';
+    ctx.fillStyle = 'rgba(43, 91, 132, 0.13)';
     ctx.fillRect(0, PLAYER_DEPLOY_MIN_Y, ARENA_WIDTH, ARENA_HEIGHT - PLAYER_DEPLOY_MIN_Y);
 
     ctx.strokeStyle = 'rgba(212, 168, 83, 0.65)';
-    ctx.setLineDash([10, 6]);
-    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 8]);
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(0, PLAYER_DEPLOY_MIN_Y);
     ctx.lineTo(ARENA_WIDTH, PLAYER_DEPLOY_MIN_Y);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.font = 'bold 13px Georgia, serif';
+    ctx.font = 'bold 16px Georgia, serif';
     ctx.fillStyle = 'rgba(232, 220, 196, 0.72)';
     ctx.textAlign = 'left';
-    ctx.fillText('▲ 적군 북부 진영 (이동 경로 미공개)', 84, 34);
-    ctx.fillStyle = 'rgba(147, 197, 253, 0.82)';
-    ctx.fillText('▼ 아군 남부 배치 구역 — 부대 위에서 드래그하여 화살표 작전 수립', 24, PLAYER_DEPLOY_MIN_Y + 24);
+    ctx.fillText('▲ 적군 북부 진영 (이동 경로 미공개)', 96, 40);
+    ctx.fillStyle = 'rgba(147, 197, 253, 0.85)';
+    ctx.fillText(
+      '▼ 아군 남부 배치 구역 — [좌클릭 드래그] 부대 이동  |  [우클릭 드래그] 화살표 작전 그리기',
+      28,
+      PLAYER_DEPLOY_MIN_Y + 30,
+    );
     ctx.restore();
   }
+}
+
+/**
+ * Draws the ±60° frontal vision/defense arc so players can clearly see
+ * where every squad is looking and where its flanks/rear are exposed.
+ */
+function drawFacingCone(ctx: CanvasRenderingContext2D, u: DrawableUnit, isSelected: boolean): void {
+  if (u.troops <= 0 || u.exitedArena || u.moraleState === 'shattered') return;
+  const isPlayer = u.team === 'player';
+  const coneRadius = isSelected ? 150 : 88;
+  const halfArc = ARC_THRESHOLDS.frontMaxRad; // 60 degrees
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(u.position.x, u.position.y);
+  ctx.arc(u.position.x, u.position.y, coneRadius, u.facing - halfArc, u.facing + halfArc);
+  ctx.closePath();
+
+  if (isSelected) {
+    ctx.fillStyle = 'rgba(96, 165, 250, 0.14)';
+    ctx.strokeStyle = 'rgba(212, 168, 83, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = isPlayer ? 'rgba(96, 165, 250, 0.055)' : 'rgba(248, 113, 113, 0.055)';
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawArrowPath(
@@ -149,19 +183,19 @@ function drawArrowPath(
     ctx.lineTo(pt.x, pt.y);
   }
   ctx.strokeStyle = color;
-  ctx.globalAlpha = isBattle ? 0.34 : isSelected ? 0.96 : 0.66;
-  ctx.lineWidth = isSelected ? 4.5 : 3;
+  ctx.globalAlpha = isBattle ? 0.34 : isSelected ? 0.96 : 0.68;
+  ctx.lineWidth = isSelected ? 5.5 : 3.8;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (!isFollow) {
-    ctx.setLineDash([10, 6]);
+    ctx.setLineDash([12, 7]);
   }
   ctx.stroke();
 
   const tip = waypoints[waypoints.length - 1];
   const prev = waypoints.length >= 2 ? waypoints[waypoints.length - 2] : start;
   const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
-  const headLen = isSelected ? 15 : 12;
+  const headLen = isSelected ? 18 : 14;
 
   ctx.setLineDash([]);
   ctx.fillStyle = color;
@@ -173,118 +207,140 @@ function drawArrowPath(
   ctx.fill();
 
   if (!isBattle) {
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f5ecd7';
     const badge = order.postPathMode === 'hold' ? '■ 대기' : '⚔ 교전';
-    ctx.fillText(badge, tip.x, tip.y - 14);
+    ctx.fillText(badge, tip.x, tip.y - 16);
   }
   ctx.restore();
 }
 
-function drawSingleSoldier(
+/**
+ * Draws an individual armed soldier shape with visible weapon & shield pointing along `a.facing`:
+ * - heavy_infantry (■): square body + curved iron tower shield + long protruding spear/pike
+ * - infantry (●): circle body + round left-front shield + forward steel sword
+ * - cavalry (▲): sharp triangle mount + long couched lance pointing forward
+ */
+function drawArmedSoldier(
   ctx: CanvasRenderingContext2D,
   a: SoldierAgent,
   type: UnitType,
   fill: string,
   stroke: string,
+  time: number,
 ): void {
-  ctx.save();
-  ctx.translate(a.x, a.y);
-  ctx.rotate(a.facing);
-
-  if (!a.alive) {
-    // Fallen soldier mark on parchment
-    ctx.globalAlpha = 0.25;
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(-3, -3);
-    ctx.lineTo(3, 3);
-    ctx.moveTo(3, -3);
-    ctx.lineTo(-3, 3);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 1.1;
+  const cos = Math.cos(a.facing);
+  const sin = Math.sin(a.facing);
+  const thrust = a.inMelee ? Math.max(0, Math.sin(time * 10 + a.phase)) * 3.0 : 0;
 
   if (type === 'heavy_infantry') {
-    const s = 7.2;
+    // 1. Long gleaming spear/pike pointing forward along facing
+    const spearStartX = a.x - cos * 1.5;
+    const spearStartY = a.y - sin * 1.5;
+    const spearTipX = a.x + cos * (8.5 + thrust);
+    const spearTipY = a.y + sin * (8.5 + thrust);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.rect(-s / 2, -s / 2, s, s);
-    ctx.fill();
+    ctx.moveTo(spearStartX, spearStartY);
+    ctx.lineTo(spearTipX, spearTipY);
     ctx.stroke();
-    // Tiny front shield highlight
+
+    // 2. Square armored body
+    ctx.fillStyle = fill;
+    ctx.fillRect(a.x - 2.4, a.y - 2.4, 4.8, 4.8);
+
+    // 3. Thick iron tower shield across front edge
+    const sx = a.x + cos * 2.8;
+    const sy = a.y + sin * 2.8;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(s / 2, -s / 2);
-    ctx.lineTo(s / 2, s / 2);
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 1.8;
+    ctx.moveTo(sx - sin * 2.8, sy + cos * 2.8);
+    ctx.lineTo(sx + sin * 2.8, sy - cos * 2.8);
     ctx.stroke();
   } else if (type === 'infantry') {
+    // 1. Forward steel sword on right hand (+lateral)
+    const handX = a.x - sin * 1.8;
+    const handY = a.y + cos * 1.8;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(handX, handY);
+    ctx.lineTo(handX + cos * (5.8 + thrust), handY + sin * (5.8 + thrust));
     ctx.stroke();
-  } else {
-    // Cavalry sharp miniature triangle
+
+    // 2. Circle body
+    ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.moveTo(5.8, 0);
-    ctx.lineTo(-4.4, -3.6);
-    ctx.lineTo(-4.4, 3.6);
+    ctx.arc(a.x, a.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Round buckler shield on left-front (-lateral)
+    const shX = a.x + cos * 2.2 + sin * 1.6;
+    const shY = a.y + sin * 2.2 - cos * 1.6;
+    ctx.fillStyle = '#d4a853';
+    ctx.beginPath();
+    ctx.arc(shX, shY, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Cavalry: Long couched lance pointing forward + sharp triangle body
+    const lanceTipX = a.x + cos * (10.5 + thrust);
+    const lanceTipY = a.y + sin * (10.5 + thrust);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(a.x - cos * 2, a.y - sin * 2);
+    ctx.lineTo(lanceTipX, lanceTipY);
+    ctx.stroke();
+
+    // Sharp triangle body pointing along facing
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(a.x + cos * 4.4, a.y + sin * 4.4);
+    ctx.lineTo(a.x - cos * 3.2 - sin * 2.7, a.y - sin * 3.2 + cos * 2.7);
+    ctx.lineTo(a.x - cos * 3.2 + sin * 2.7, a.y - sin * 3.2 - cos * 2.7);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
-  ctx.restore();
 }
 
 function drawSquadBanner(ctx: CanvasRenderingContext2D, u: DrawableUnit, isSelected: boolean): void {
   if (u.troops <= 0 || u.exitedArena) return;
 
   const isPlayer = u.team === 'player';
-  const bannerY = u.position.y - u.radius - 22;
+  const bannerY = u.position.y - u.radius - 26;
 
   ctx.save();
-  // Selection formation ring on ground
   if (isSelected) {
     ctx.beginPath();
-    ctx.arc(u.position.x, u.position.y, u.radius + 10, 0, Math.PI * 2);
+    ctx.arc(u.position.x, u.position.y, u.radius + 12, 0, Math.PI * 2);
     ctx.strokeStyle = '#d4a853';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 5]);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 
-  // Charge impact halo
   if (u.chargeFlash) {
     ctx.beginPath();
-    ctx.arc(u.position.x, u.position.y, u.radius + 14, 0, Math.PI * 2);
+    ctx.arc(u.position.x, u.position.y, u.radius + 16, 0, Math.PI * 2);
     ctx.strokeStyle = '#fb923c';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.stroke();
   }
 
-  // Subtle facing pointer on ground
-  const fx = u.position.x + Math.cos(u.facing) * (u.radius + 9);
-  const fy = u.position.y + Math.sin(u.facing) * (u.radius + 9);
-  ctx.fillStyle = isPlayer ? 'rgba(147, 197, 253, 0.85)' : 'rgba(252, 165, 165, 0.85)';
-  ctx.beginPath();
-  ctx.arc(fx, fy, 3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Compact Total War-style floating pennant banner
-  const bw = 46;
-  const bh = 22;
+  // Total War-style floating pennant banner
+  const bw = 62;
+  const bh = 26;
   const bx = u.position.x - bw / 2;
   const by = bannerY - bh / 2;
 
-  ctx.fillStyle = isPlayer ? 'rgba(23, 47, 74, 0.92)' : 'rgba(92, 20, 20, 0.92)';
+  ctx.fillStyle = isPlayer ? 'rgba(20, 44, 72, 0.94)' : 'rgba(92, 18, 18, 0.94)';
   ctx.strokeStyle =
     u.moraleState === 'routing'
       ? '#fde047'
@@ -293,51 +349,48 @@ function drawSquadBanner(ctx: CanvasRenderingContext2D, u: DrawableUnit, isSelec
         : isSelected
           ? '#facc15'
           : '#d4a853';
-  ctx.lineWidth = isSelected ? 2 : 1.2;
+  ctx.lineWidth = isSelected ? 2.4 : 1.4;
   ctx.fillRect(bx, by, bw, bh);
   ctx.strokeRect(bx, by, bw, bh);
 
-  // Shape emblem + troop count
   const icon = u.type === 'heavy_infantry' ? '■' : u.type === 'infantry' ? '●' : '▲';
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 11px sans-serif';
+  ctx.font = 'bold 13px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`${icon} ${u.troops}`, u.position.x, bannerY - 2);
+  ctx.fillText(`${icon} ${u.troops}`, u.position.x, bannerY - 3);
 
-  // Level star badge
   if (u.level > 1) {
     ctx.fillStyle = '#facc15';
-    ctx.font = 'bold 9px sans-serif';
-    ctx.fillText(`★${u.level}`, bx + bw + 9, bannerY - 2);
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`★${u.level}`, bx + bw + 12, bannerY - 2);
   }
 
-  // Morale bar inside bottom of banner
+  // Morale bar inside banner
   const moraleRatio = Math.max(0, Math.min(1, u.morale / Math.max(1, u.maxMorale)));
   ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-  ctx.fillRect(bx + 3, by + bh - 6, bw - 6, 3);
+  ctx.fillRect(bx + 4, by + bh - 7, bw - 8, 3.5);
   ctx.fillStyle =
     u.moraleState === 'steady'
       ? '#22c55e'
       : u.moraleState === 'wavering'
         ? '#f59e0b'
         : '#ef4444';
-  ctx.fillRect(bx + 3, by + bh - 6, (bw - 6) * moraleRatio, 3);
+  ctx.fillRect(bx + 4, by + bh - 7, (bw - 8) * moraleRatio, 3.5);
 
-  // Thin stamina line underneath banner
+  // Stamina line below banner
   const staminaRatio = Math.max(0, Math.min(1, u.stamina / 100));
   ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
-  ctx.fillRect(bx + 3, by + bh + 1, (bw - 6) * staminaRatio, 2);
+  ctx.fillRect(bx + 4, by + bh + 1.5, (bw - 8) * staminaRatio, 2.5);
 
-  // Status tag
   if (u.moraleState === 'routing' || u.moraleState === 'shattered') {
     ctx.fillStyle = '#fde047';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillText(u.moraleState === 'routing' ? '패주!' : '완전패주', u.position.x, by - 7);
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(u.moraleState === 'routing' ? '패주!' : '완전패주', u.position.x, by - 9);
   } else if (u.fatigueState === 'tired' || u.fatigueState === 'exhausted') {
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '9px sans-serif';
-    ctx.fillText(FATIGUE_MODIFIERS[u.fatigueState].label, u.position.x, by - 7);
+    ctx.font = '11px sans-serif';
+    ctx.fillText(FATIGUE_MODIFIERS[u.fatigueState].label, u.position.x, by - 9);
   }
 
   ctx.restore();
@@ -409,7 +462,12 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
       ? [...prepPlayerSquads.map(toDrawableFromSetup), ...prepEnemySquads.map(toDrawableFromSetup)]
       : battleState.squads.map((s) => toDrawableFromState(s, battleState.elapsed));
 
-  // 1. Draw player arrows (never draw enemy arrows during prep; during battle only show remaining waypoints)
+  // 1. Directional vision / front-arc cones
+  for (const u of units) {
+    drawFacingCone(ctx, u, phase === 'prep' && u.id === selectedSquadId);
+  }
+
+  // 2. Player arrows
   for (const u of units) {
     if (u.team !== 'player' || u.troops <= 0 || u.exitedArena) continue;
     const isDraggingThis =
@@ -422,19 +480,28 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     drawArrowPath(ctx, u.position, waypoints, u.order, u.id === selectedSquadId, phase !== 'prep');
   }
 
-  // 2. Draw fallen soldier marks first (underneath living soldiers)
+  // 3. Fallen soldier marks (fast batched strokes)
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  ctx.lineWidth = 1.1;
   for (const u of units) {
     const agents = soldierManager.squads.get(u.id);
     if (!agents) continue;
-    const fill = u.team === 'player' ? '#60a5fa' : '#f87171';
+    ctx.strokeStyle = u.team === 'player' ? '#60a5fa' : '#f87171';
+    ctx.beginPath();
     for (const a of agents) {
       if (!a.alive) {
-        drawSingleSoldier(ctx, a, u.type, fill, fill);
+        ctx.moveTo(a.x - 2, a.y - 2);
+        ctx.lineTo(a.x + 2, a.y + 2);
+        ctx.moveTo(a.x + 2, a.y - 2);
+        ctx.lineTo(a.x - 2, a.y + 2);
       }
     }
+    ctx.stroke();
   }
+  ctx.restore();
 
-  // 3. Draw living individual soldiers
+  // 4. Living armed individual soldiers (spears, swords, shields, lances)
   for (const u of units) {
     if (u.exitedArena) continue;
     const agents = soldierManager.squads.get(u.id);
@@ -453,12 +520,12 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     const stroke = isPlayer ? '#dbeafe' : '#fecaca';
     for (const a of agents) {
       if (a.alive) {
-        drawSingleSoldier(ctx, a, u.type, fill, stroke);
+        drawArmedSoldier(ctx, a, u.type, fill, stroke, soldierManager.time);
       }
     }
   }
 
-  // 4. Draw dust & steel clash sparks
+  // 5. Dust & steel clash sparks
   for (const p of soldierManager.particles) {
     const alpha = Math.max(0, 1 - p.life / p.maxLife);
     ctx.save();
@@ -466,30 +533,30 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     if (p.kind === 'spark') {
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.fillStyle = 'rgba(214, 196, 165, 0.5)';
+      ctx.fillStyle = 'rgba(214, 196, 165, 0.45)';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.5 + p.life * 5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 4 + p.life * 6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // 5. Draw Total War floating squad banners above clusters
+  // 6. Floating squad banners
   for (const u of units) {
     drawSquadBanner(ctx, u, phase === 'prep' && u.id === selectedSquadId);
   }
 
-  // 6. Floating tactical event notifications
+  // 7. Floating tactical event notifications
   if (phase !== 'prep' && battleState) {
     const squadById = new Map(battleState.squads.map((s) => [s.id, s]));
-    const recentEvents = battleState.events.filter((ev) => battleState.elapsed - ev.time <= 2.3);
+    const recentEvents = battleState.events.filter((ev) => battleState.elapsed - ev.time <= 2.4);
     for (const ev of recentEvents) {
       const age = battleState.elapsed - ev.time;
-      const alpha = Math.max(0, 1 - age / 2.3);
-      const lift = age * 20;
+      const alpha = Math.max(0, 1 - age / 2.4);
+      const lift = age * 22;
 
       let label = '';
       let color = '#f8fafc';
@@ -527,19 +594,19 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
       if (!label) continue;
 
       let x = ARENA_WIDTH / 2;
-      let y = 84;
+      let y = 96;
       if (ev.type !== 'army_losses') {
         const sq = squadById.get(ev.squadId);
         if (!sq) continue;
         x = sq.position.x;
-        y = sq.position.y - sq.radius - 36;
+        y = sq.position.y - sq.radius - 46;
       }
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = ev.type === 'army_losses' ? 'bold 22px Georgia, serif' : 'bold 13px sans-serif';
+      ctx.font = ev.type === 'army_losses' ? 'bold 28px Georgia, serif' : 'bold 16px sans-serif';
       ctx.textAlign = 'center';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4;
       ctx.strokeStyle = 'rgba(15, 12, 9, 0.92)';
       ctx.strokeText(label, x, y - lift);
       ctx.fillStyle = color;
