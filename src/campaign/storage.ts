@@ -2,7 +2,7 @@ import { UNIT_STATS } from '../engine/constants';
 import { createInitialCampaign } from './roster';
 import { CampaignState, MercenarySquad, StorageLike } from './types';
 
-export const CAMPAIGN_STORAGE_KEY = 'arrow_banner_campaign_v1';
+export const CAMPAIGN_STORAGE_KEY = 'arrow_banner_campaign_v2';
 
 function getDefaultStorage(): StorageLike | null {
   try {

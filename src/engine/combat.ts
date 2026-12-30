@@ -85,13 +85,13 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
 
       if (bracedAntiCharge) {
         // Braced heavy infantry negates frontal cavalry charge and reflects recoil damage
-        const recoilDamage = dStats.defense * 2.4 * (defender.troops / defender.maxTroops);
+        const recoilDamage = dStats.defense * 6.5 * (defender.troops / defender.maxTroops);
         defender.damageDealt += recoilDamage;
         pendingDamage.set(attacker.id, (pendingDamage.get(attacker.id) ?? 0) + recoilDamage);
         const list = pendingKillCredit.get(attacker.id) ?? [];
         list.push({ attacker: defender, damage: recoilDamage });
         pendingKillCredit.set(attacker.id, list);
-        attacker.chargeShockThisTick += 12;
+        attacker.chargeShockThisTick += 14;
         state.events.push({
           time: state.elapsed,
           type: 'charge',
@@ -100,13 +100,13 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
           detail: 'braced_recoil',
         });
       } else {
-        const arcChargeMult = arc === 'rear' ? 1.8 : arc === 'flank' ? 1.45 : 1.0;
+        const arcChargeMult = arc === 'rear' ? 1.85 : arc === 'flank' ? 1.45 : 1.0;
         const troopScale = Math.sqrt(attacker.troops / attacker.maxTroops);
-        chargeDamage = aStats.chargeBonus * aFatigue.charge * arcChargeMult * troopScale * 2.2;
+        chargeDamage = aStats.chargeBonus * aFatigue.charge * arcChargeMult * troopScale * 4.8;
         const shockBase = attacker.type === 'cavalry' ? 16 : 6;
         defender.chargeShockThisTick += shockBase * arcChargeMult * aFatigue.charge;
         // Charging drains extra stamina
-        attacker.stamina = Math.max(0, attacker.stamina - (attacker.type === 'cavalry' ? 12 : 5));
+        attacker.stamina = Math.max(0, attacker.stamina - (attacker.type === 'cavalry' ? 10 : 4));
         state.events.push({
           time: state.elapsed,
           type: 'charge',
@@ -117,12 +117,12 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
       }
     }
 
-    // Continuous melee damage scaled by troop count & attack/defense ratio
+    // Continuous melee damage tuned for 80-120 soldier regiments (~40-65s tactical battles)
     const troopFactor = Math.max(0.25, Math.sqrt(attacker.troops / aStats.maxTroops));
     const ratio = (effectiveAttack + 4) / (effectiveDefense + 6);
     const variance = 0.9 + rng() * 0.2;
-    const arcDamageBonus = arc === 'rear' ? 1.35 : arc === 'flank' ? 1.15 : 1.0;
-    const meleeDamage = effectiveAttack * ratio * troopFactor * arcDamageBonus * variance * 1.45 * dt;
+    const arcDamageBonus = arc === 'rear' ? 1.4 : arc === 'flank' ? 1.18 : 1.0;
+    const meleeDamage = effectiveAttack * ratio * troopFactor * arcDamageBonus * variance * 2.4 * dt;
     const totalDmg = meleeDamage + chargeDamage;
 
     attacker.damageDealt += totalDmg;
@@ -150,7 +150,7 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
       }
       if (distance(pursuer.position, fleeing.position) <= getEngagementDistance(pursuer, fleeing) + 14) {
         const troopFactor = Math.max(0.3, Math.sqrt(pursuer.troops / pStats.maxTroops));
-        const pursuitDmg = pStats.attack * pLevelMult * troopFactor * pursuitMult * 2.1 * dt;
+        const pursuitDmg = pStats.attack * pLevelMult * troopFactor * pursuitMult * 4.5 * dt;
         pursuer.damageDealt += pursuitDmg;
         pendingDamage.set(fleeing.id, (pendingDamage.get(fleeing.id) ?? 0) + pursuitDmg);
         const list = pendingKillCredit.get(fleeing.id) ?? [];

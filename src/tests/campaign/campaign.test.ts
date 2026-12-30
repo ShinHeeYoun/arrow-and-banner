@@ -168,7 +168,7 @@ describe('mercenary campaign roster, permadeath, veterancy, and economy', () => 
       removeItem: (k: string) => void memory.delete(k),
     };
 
-    mockStorage.setItem('arrow_banner_campaign_v1', '{not valid json');
+    mockStorage.setItem('arrow_banner_campaign_v2', '{not valid json');
     const recovered = loadCampaign(mockStorage);
     expect(recovered.roster.length).toBe(3);
 
@@ -178,7 +178,7 @@ describe('mercenary campaign roster, permadeath, veterancy, and economy', () => 
 
     // Missing battlesFought/victories or malformed roster entries must also fall back safely
     mockStorage.setItem(
-      'arrow_banner_campaign_v1',
+      'arrow_banner_campaign_v2',
       JSON.stringify({ gold: 100, roster: [null, { id: 'x', type: 'unknown_type' }], clearedStageIds: [], nextSquadSeq: 2 }),
     );
     const sanitized = loadCampaign(mockStorage);

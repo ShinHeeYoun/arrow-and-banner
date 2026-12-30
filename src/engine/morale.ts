@@ -49,8 +49,9 @@ export function updateMorale(state: BattleState, dt: number): void {
 
     const fatiguePenalty = FATIGUE_MODIFIERS[squad.fatigueState].moralePenalty;
     const troopRatio = squad.troops / Math.max(1, squad.maxTroops);
-    const casualtyRatioPenalty = (1 - troopRatio) * 32;
-    const recentCasualtyPenalty = Math.min(35, squad.recentCasualties * 4.5);
+    const casualtyRatioPenalty = (1 - troopRatio) * 34;
+    const recentCasualtyRatio = squad.recentCasualties / Math.max(1, squad.maxTroops);
+    const recentCasualtyPenalty = Math.min(35, recentCasualtyRatio * 140);
 
     let tacticalPenalty = 0;
     if (squad.flankedThisTick) tacticalPenalty += MORALE_CONFIG.flankPenalty;
@@ -96,13 +97,13 @@ export function updateMorale(state: BattleState, dt: number): void {
       squad.morale = Math.max(0, squad.morale - squad.chargeShockThisTick);
     }
 
-    const driftRate = targetMorale < squad.morale ? 18 : 7.5;
+    const driftRate = targetMorale < squad.morale ? 11 : 6.0;
     const diff = targetMorale - squad.morale;
     const step = Math.sign(diff) * Math.min(Math.abs(diff), driftRate * dt);
     squad.morale = Math.max(0, Math.min(squad.maxMorale, squad.morale + step));
 
-    // Decay recent casualties memory over time
-    squad.recentCasualties = Math.max(0, squad.recentCasualties - 1.5 * dt);
+    // Decay recent casualties memory over time (scaled to regiment size)
+    squad.recentCasualties = Math.max(0, squad.recentCasualties - squad.maxTroops * 0.045 * dt);
 
     // State transitions
     if (squad.moraleState === 'routing') {

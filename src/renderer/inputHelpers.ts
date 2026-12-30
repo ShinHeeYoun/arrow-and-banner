@@ -1,7 +1,7 @@
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../engine/constants';
 import { Vec2 } from '../engine/types';
 
-export const PLAYER_DEPLOY_MIN_Y = 520;
+export const PLAYER_DEPLOY_MIN_Y = 620;
 export type BattlePhase = 'prep' | 'battle' | 'ended';
 
 export function canMutateOrders(phase: BattlePhase): boolean {

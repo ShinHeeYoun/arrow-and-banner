@@ -75,7 +75,7 @@ describe('Total War morale, AI, and deterministic simulation', () => {
     enemy.morale = 25;
     enemy.rearedThisTick = true;
     enemy.chargeShockThisTick = 30;
-    enemy.recentCasualties = 8;
+    enemy.recentCasualties = 35;
 
     updateMorale(state, 1.0);
 
@@ -105,7 +105,7 @@ describe('Total War morale, AI, and deterministic simulation', () => {
     p1.rallyCount = 2;
     p1.morale = 5;
     p1.rearedThisTick = true;
-    p1.recentCasualties = 8;
+    p1.recentCasualties = 45;
     updateMorale(state, 1.0);
 
     expect(p1.moraleState).toBe('shattered');
