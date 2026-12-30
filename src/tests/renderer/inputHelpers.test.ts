@@ -63,4 +63,13 @@ describe('renderer input helpers', () => {
     // Dragging >= 14px from pointer-down passes threshold
     expect(hasExceededDragThreshold({ x: 124, y: 100 }, { x: 145, y: 100 })).toBe(true);
   });
+
+  it('returns empty waypoints for an out-and-back drag that ends at the start point', () => {
+    const outAndBack = simplifyWaypoints([
+      { x: 100, y: 100 },
+      { x: 122, y: 100 },
+      { x: 102, y: 101 },
+    ]);
+    expect(outAndBack).toEqual([]);
+  });
 });

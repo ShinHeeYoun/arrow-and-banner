@@ -51,8 +51,11 @@ export function simplifyWaypoints(points: Vec2[], minSpacing = 28): Vec2[] {
   }
 
   const finalPoint = { x: Math.round(end.x), y: Math.round(end.y) };
-  if (
-    result.length === 0 ||
+  if (result.length === 0) {
+    if (Math.hypot(finalPoint.x - start.x, finalPoint.y - start.y) >= 12) {
+      result.push(finalPoint);
+    }
+  } else if (
     Math.hypot(finalPoint.x - result[result.length - 1].x, finalPoint.y - result[result.length - 1].y) >= 12
   ) {
     result.push(finalPoint);

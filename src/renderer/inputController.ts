@@ -24,6 +24,7 @@ export interface CanvasInputCallbacks {
 
 function getCanvasPoint(canvas: HTMLCanvasElement, e: PointerEvent): Vec2 {
   const rect = canvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
   const scaleX = ARENA_WIDTH / rect.width;
   const scaleY = ARENA_HEIGHT / rect.height;
   return {
@@ -43,6 +44,7 @@ export function attachCanvasInput(
   let rawPath: Vec2[] = [];
 
   const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
     if (!canMutateOrders(cb.getPhase())) return;
     const pt = getCanvasPoint(canvas, e);
     const squads = cb.getPlayerSquads().map((s) => ({

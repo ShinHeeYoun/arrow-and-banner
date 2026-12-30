@@ -23,6 +23,7 @@ interface DrawableUnit {
   maxTroops: number;
   level: number;
   order: SquadOrder;
+  currentWaypointIndex: number;
   morale: number;
   maxMorale: number;
   moraleState: 'steady' | 'wavering' | 'routing' | 'shattered';
@@ -248,6 +249,7 @@ function toDrawableFromSetup(s: SquadSetup): DrawableUnit {
     maxTroops: s.maxTroops,
     level: s.level,
     order: s.order,
+    currentWaypointIndex: 0,
     morale: stats.baseMorale,
     maxMorale: stats.baseMorale,
     moraleState: 'steady',
@@ -270,6 +272,7 @@ function toDrawableFromState(s: SquadState, elapsed: number): DrawableUnit {
     maxTroops: s.maxTroops,
     level: s.level,
     order: s.order,
+    currentWaypointIndex: s.currentWaypointIndex,
     morale: s.morale,
     maxMorale: s.maxMorale,
     moraleState: s.moraleState,
@@ -338,16 +341,86 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
       ? [...prepPlayerSquads.map(toDrawableFromSetup), ...prepEnemySquads.map(toDrawableFromSetup)]
       : battleState.squads.map((s) => toDrawableFromState(s, battleState.elapsed));
 
-  // 4. Draw player arrows (never draw enemy arrows during prep)
+  // 4. Draw player arrows (never draw enemy arrows during prep; during battle only show remaining waypoints)
   for (const u of units) {
     if (u.team !== 'player' || u.troops <= 0 || u.exitedArena) continue;
     const isDraggingThis = phase === 'prep' && activeDragSquadId === u.id && activeDragPath && activeDragPath.length > 1;
-    const waypoints = isDraggingThis ? activeDragPath.slice(1) : u.order.waypoints;
+    const waypoints = isDraggingThis
+      ? activeDragPath.slice(1)
+      : phase === 'prep'
+        ? u.order.waypoints
+        : u.order.waypoints.slice(u.currentWaypointIndex);
     drawArrowPath(ctx, u.position, waypoints, u.order, u.id === selectedSquadId, phase !== 'prep');
   }
 
   // 5. Draw units
   for (const u of units) {
     drawUnitShape(ctx, u, phase === 'prep' && u.id === selectedSquadId);
+  }
+
+  // 6. Floating tactical event feedback during battle
+  if (phase !== 'prep' && battleState) {
+    const squadById = new Map(battleState.squads.map((s) => [s.id, s]));
+    const recentEvents = battleState.events.filter((ev) => battleState.elapsed - ev.time <= 2.2);
+    for (const ev of recentEvents) {
+      const age = battleState.elapsed - ev.time;
+      const alpha = Math.max(0, 1 - age / 2.2);
+      const lift = age * 18;
+
+      let label = '';
+      let color = '#f8fafc';
+      if (ev.type === 'charge') {
+        if (ev.detail === 'rear') {
+          label = '후면 돌격!';
+          color = '#fb923c';
+        } else if (ev.detail === 'flank') {
+          label = '측면 돌격!';
+          color = '#fbbf24';
+        } else if (ev.detail === 'braced_recoil') {
+          label = '정면 돌격 저지!';
+          color = '#93c5fd';
+        } else {
+          label = '돌격!';
+          color = '#fdba74';
+        }
+      } else if (ev.type === 'rout') {
+        label = '패주!';
+        color = '#fde047';
+      } else if (ev.type === 'rally') {
+        label = '재집결!';
+        color = '#4ade80';
+      } else if (ev.type === 'shatter') {
+        label = '완전 패주!';
+        color = '#f87171';
+      } else if (ev.type === 'eliminated') {
+        label = '부대 전멸!';
+        color = '#ef4444';
+      } else if (ev.type === 'army_losses') {
+        label = ev.team === 'enemy' ? '적군 사기 붕괴!' : '아군 사기 붕괴!';
+        color = ev.team === 'enemy' ? '#4ade80' : '#f87171';
+      }
+
+      if (!label) continue;
+
+      let x = ARENA_WIDTH / 2;
+      let y = 56;
+      if (ev.type !== 'army_losses') {
+        const sq = squadById.get(ev.squadId);
+        if (!sq) continue;
+        x = sq.position.x;
+        y = sq.position.y - sq.radius - 16;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = ev.type === 'army_losses' ? 'bold 18px sans-serif' : 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeText(label, x, y - lift);
+      ctx.fillStyle = color;
+      ctx.fillText(label, x, y - lift);
+      ctx.restore();
+    }
   }
 }
