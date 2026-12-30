@@ -12,6 +12,10 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     difficulty: '쉬움',
     winGold: 150,
     loseGold: 50,
+    terrains: [
+      { id: 't1-f1', kind: 'forest', x: 350, y: 470, rx: 165, ry: 110, label: '검은숲' },
+      { id: 't1-h1', kind: 'hill', x: 1150, y: 450, rx: 180, ry: 105, label: '동쪽 언덕' },
+    ],
     enemies: [
       { id: 's1-e1', name: '검은숲 도적 I', type: 'infantry', position: { x: 640, y: 220 }, level: 1, troops: 100 },
       { id: 's1-e2', name: '검은숲 도적 II', type: 'infantry', position: { x: 960, y: 220 }, level: 1, troops: 100 },
@@ -26,6 +30,10 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     difficulty: '쉬움',
     winGold: 185,
     loseGold: 60,
+    terrains: [
+      { id: 't2-h1', kind: 'hill', x: 800, y: 440, rx: 210, ry: 105, label: '중앙 구릉' },
+      { id: 't2-f1', kind: 'forest', x: 1300, y: 500, rx: 160, ry: 115, label: '과수원 숲' },
+    ],
     enemies: [
       { id: 's2-e1', name: '탈영 중보병대', type: 'heavy_infantry', position: { x: 800, y: 240 }, level: 1, troops: 90 },
       { id: 's2-e2', name: '약탈 보병 I', type: 'infantry', position: { x: 540, y: 190 }, level: 1, troops: 100 },
@@ -41,6 +49,10 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     difficulty: '보통',
     winGold: 220,
     loseGold: 75,
+    terrains: [
+      { id: 't3-f1', kind: 'forest', x: 300, y: 490, rx: 155, ry: 115, label: '서쪽 숲' },
+      { id: 't3-f2', kind: 'forest', x: 1300, y: 490, rx: 155, ry: 115, label: '동쪽 숲' },
+    ],
     enemies: [
       { id: 's3-e1', name: '초원 보병 I', type: 'infantry', position: { x: 680, y: 230 }, level: 1, troops: 100 },
       { id: 's3-e2', name: '초원 보병 II', type: 'infantry', position: { x: 920, y: 230 }, level: 1, troops: 100 },
@@ -57,6 +69,9 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     difficulty: '보통',
     winGold: 245,
     loseGold: 80,
+    terrains: [
+      { id: 't4-h1', kind: 'hill', x: 800, y: 370, rx: 230, ry: 110, label: '성채 고지' },
+    ],
     enemies: [
       { id: 's4-e1', name: '반란 중보병 I', type: 'heavy_infantry', position: { x: 690, y: 250 }, level: 1, troops: 100 },
       { id: 's4-e2', name: '반란 중보병 II', type: 'heavy_infantry', position: { x: 910, y: 250 }, level: 1, troops: 100 },
@@ -73,6 +88,10 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     difficulty: '보통',
     winGold: 275,
     loseGold: 90,
+    terrains: [
+      { id: 't5-f1', kind: 'forest', x: 420, y: 460, rx: 165, ry: 115, label: '매복림' },
+      { id: 't5-h1', kind: 'hill', x: 1180, y: 470, rx: 185, ry: 110, label: '협곡 고지' },
+    ],
     enemies: [
       { id: 's5-e1', name: '용병 중보병 I', type: 'heavy_infantry', position: { x: 640, y: 240 }, level: 2, troops: 95 },
       { id: 's5-e2', name: '용병 중보병 II', type: 'heavy_infantry', position: { x: 960, y: 240 }, level: 2, troops: 95 },
@@ -90,6 +109,11 @@ export const CAMPAIGN_STAGES: CampaignStage[] = [
     difficulty: '어려움',
     winGold: 360,
     loseGold: 110,
+    terrains: [
+      { id: 't6-h1', kind: 'hill', x: 800, y: 460, rx: 220, ry: 110, label: '붉은 능선' },
+      { id: 't6-f1', kind: 'forest', x: 260, y: 500, rx: 150, ry: 115, label: '계곡 숲' },
+      { id: 't6-f2', kind: 'forest', x: 1340, y: 500, rx: 150, ry: 115, label: '계곡 숲' },
+    ],
     enemies: [
       { id: 's6-e1', name: '백작 근위중보병 I', type: 'heavy_infantry', position: { x: 600, y: 250 }, level: 2, troops: 100 },
       { id: 's6-e2', name: '백작 근위중보병 II', type: 'heavy_infantry', position: { x: 800, y: 250 }, level: 2, troops: 100 },

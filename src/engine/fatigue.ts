@@ -12,7 +12,9 @@ export function updateFatigue(squad: SquadState, dt: number): void {
   if (squad.troops <= 0 || squad.exitedArena) return;
 
   const stats = UNIT_STATS[squad.type];
-  const levelFactor = Math.max(0.65, 1 - (squad.level - 1) * LEVEL_BONUS_PER_LEVEL.fatigueReduction);
+  const traitFactor = squad.traits.includes('tireless') ? 0.75 : 1.0;
+  const levelFactor =
+    Math.max(0.65, 1 - (squad.level - 1) * LEVEL_BONUS_PER_LEVEL.fatigueReduction) * traitFactor;
 
   let delta = 0;
   if (squad.engagedTargetId !== null) {

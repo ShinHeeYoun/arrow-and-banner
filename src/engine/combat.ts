@@ -6,6 +6,7 @@ import {
   UNIT_STATS,
 } from './constants';
 import { angleTo, getEngagementDistance, isActiveCombatant, normalizeAngle, distance } from './movement';
+import { getFormationCombatModifiers, getTerrainModifiers } from './terrain';
 import { AttackArc, BattleState, SquadState, Vec2 } from './types';
 
 export function classifyAttackArc(attackerPos: Vec2, defenderPos: Vec2, defenderFacing: number): AttackArc {
@@ -63,16 +64,30 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
     const aLevelMult = 1 + (attacker.level - 1) * LEVEL_BONUS_PER_LEVEL.attackMultiplier;
     const dLevelMult = 1 + (defender.level - 1) * LEVEL_BONUS_PER_LEVEL.defenseMultiplier;
 
+    const aTerrain = getTerrainModifiers(attacker.position, attacker.type, state.terrains);
+    const dTerrain = getTerrainModifiers(defender.position, defender.type, state.terrains);
+    const aForm = getFormationCombatModifiers(attacker.type, attacker.maxTroops, attacker.order.formationCols);
+    const dForm = getFormationCombatModifiers(defender.type, defender.maxTroops, defender.order.formationCols);
+
+    const aTraitCharge = attacker.traits.includes('shock_charge') ? 1.25 : 1.0;
+    const dTraitDefense = defender.traits.includes('shield_master') ? 1.15 : 1.0;
+
     const arc = classifyAttackArc(attacker.position, defender.position, defender.facing);
     if (arc === 'flank') defender.flankedThisTick = true;
     if (arc === 'rear') defender.rearedThisTick = true;
 
-    const effectiveAttack = aStats.attack * aLevelMult * aFatigue.attack;
-    const effectiveDefense = dStats.defense * dLevelMult * dFatigue.defense * ARC_DEFENSE_MULTIPLIER[arc];
+    const effectiveAttack = aStats.attack * aLevelMult * aFatigue.attack * aForm.attackMult;
+    const effectiveDefense =
+      dStats.defense *
+      dLevelMult *
+      dFatigue.defense *
+      dTerrain.defenseMult *
+      dTraitDefense *
+      ARC_DEFENSE_MULTIPLIER[arc];
 
     // Check charge impact (especially cavalry)
     const speed = Math.hypot(attacker.velocity.x, attacker.velocity.y);
-    const isCharging = attacker.chargeCooldown <= 0 && speed >= aStats.speed * 0.65;
+    const isCharging = attacker.chargeCooldown <= 0 && speed >= aStats.speed * 0.55;
     let chargeDamage = 0;
 
     if (isCharging) {
@@ -85,7 +100,8 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
 
       if (bracedAntiCharge) {
         // Braced heavy infantry negates frontal cavalry charge and reflects recoil damage
-        const recoilDamage = dStats.defense * 6.5 * (defender.troops / defender.maxTroops);
+        const recoilDamage =
+          dStats.defense * 6.5 * dForm.chargeResistMult * (defender.troops / defender.maxTroops);
         defender.damageDealt += recoilDamage;
         pendingDamage.set(attacker.id, (pendingDamage.get(attacker.id) ?? 0) + recoilDamage);
         const list = pendingKillCredit.get(attacker.id) ?? [];
@@ -102,17 +118,26 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
       } else {
         const arcChargeMult = arc === 'rear' ? 1.85 : arc === 'flank' ? 1.45 : 1.0;
         const troopScale = Math.sqrt(attacker.troops / attacker.maxTroops);
-        chargeDamage = aStats.chargeBonus * aFatigue.charge * arcChargeMult * troopScale * 4.8;
+        const resistDivisor = Math.max(0.75, dForm.chargeResistMult);
+        chargeDamage =
+          (aStats.chargeBonus *
+            aFatigue.charge *
+            aTerrain.chargeMult *
+            aTraitCharge *
+            arcChargeMult *
+            troopScale *
+            4.8) /
+          resistDivisor;
         const shockBase = attacker.type === 'cavalry' ? 16 : 6;
-        defender.chargeShockThisTick += shockBase * arcChargeMult * aFatigue.charge;
-        // Charging drains extra stamina
+        defender.chargeShockThisTick +=
+          (shockBase * arcChargeMult * aFatigue.charge * aTraitCharge) / resistDivisor;
         attacker.stamina = Math.max(0, attacker.stamina - (attacker.type === 'cavalry' ? 10 : 4));
         state.events.push({
           time: state.elapsed,
           type: 'charge',
           squadId: attacker.id,
           team: attacker.team,
-          detail: arc,
+          detail: `${arc}:${defender.id}`,
         });
       }
     }

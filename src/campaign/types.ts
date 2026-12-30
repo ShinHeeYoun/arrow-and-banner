@@ -1,4 +1,4 @@
-import { UnitType, Vec2 } from '../engine/types';
+import { TerrainZone, UnitType, Vec2, VeteranTrait } from '../engine/types';
 
 export interface MercenarySquad {
   id: string;
@@ -8,6 +8,7 @@ export interface MercenarySquad {
   maxTroops: number;
   level: number;
   xp: number;
+  traits?: VeteranTrait[];
   totalKills: number;
   battlesSurvived: number;
 }
@@ -29,6 +30,7 @@ export interface CampaignStage {
   difficulty: '쉬움' | '보통' | '어려움' | '최상';
   winGold: number;
   loseGold: number;
+  terrains: TerrainZone[];
   enemies: StageEnemyTemplate[];
 }
 

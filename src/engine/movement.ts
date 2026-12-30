@@ -1,4 +1,5 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, FATIGUE_MODIFIERS, UNIT_STATS } from './constants';
+import { getTerrainModifiers } from './terrain';
 import { BattleState, SquadState, Vec2 } from './types';
 
 export function distance(a: Vec2, b: Vec2): number {
@@ -31,7 +32,8 @@ export function isActiveCombatant(squad: SquadState): boolean {
 }
 
 export function getEngagementDistance(a: SquadState, b: SquadState): number {
-  return a.radius + b.radius + 6;
+  // Tighter overlap so full 80-120 soldier formations interlock in melee
+  return a.radius + b.radius - 10;
 }
 
 function findNearestActiveEnemy(squad: SquadState, squads: SquadState[]): SquadState | null {
@@ -75,7 +77,8 @@ export function stepMovement(state: BattleState, dt: number): void {
 
     const stats = UNIT_STATS[squad.type];
     const fatigueMod = FATIGUE_MODIFIERS[squad.fatigueState];
-    const effectiveSpeed = stats.speed * fatigueMod.speed;
+    const terrainMod = getTerrainModifiers(squad.position, squad.type, state.terrains);
+    const effectiveSpeed = stats.speed * fatigueMod.speed * terrainMod.speedMult;
     const turnRate = squad.type === 'cavalry' ? 4.5 : squad.type === 'infantry' ? 3.2 : 2.0;
 
     // 1. Routing / Shattered units flee away from threats
@@ -142,6 +145,14 @@ export function stepMovement(state: BattleState, dt: number): void {
     }
 
     squad.engagedTargetId = null;
+
+    // 2.5 Respect pre-battle startDelay (hold position until delay expires)
+    const startDelay = squad.order.startDelay ?? 0;
+    if (state.elapsed < startDelay) {
+      squad.velocity = { x: 0, y: 0 };
+      squad.isMoving = false;
+      continue;
+    }
 
     // 3. Determine movement target based on waypoints + doctrine modes
     const waypoints = squad.order.waypoints;

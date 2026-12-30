@@ -1,5 +1,6 @@
 import { FATIGUE_MODIFIERS, MORALE_CONFIG } from './constants';
 import { distance, isActiveCombatant } from './movement';
+import { getFormationCombatModifiers } from './terrain';
 import { BattleState, SquadState, Team } from './types';
 
 function computeActiveTeamPower(state: BattleState, team: Team): number {
@@ -53,9 +54,10 @@ export function updateMorale(state: BattleState, dt: number): void {
     const recentCasualtyRatio = squad.recentCasualties / Math.max(1, squad.maxTroops);
     const recentCasualtyPenalty = Math.min(35, recentCasualtyRatio * 140);
 
+    const formMod = getFormationCombatModifiers(squad.type, squad.maxTroops, squad.order.formationCols);
     let tacticalPenalty = 0;
-    if (squad.flankedThisTick) tacticalPenalty += MORALE_CONFIG.flankPenalty;
-    if (squad.rearedThisTick) tacticalPenalty += MORALE_CONFIG.rearPenalty;
+    if (squad.flankedThisTick) tacticalPenalty += MORALE_CONFIG.flankPenalty * formMod.flankMoraleMult;
+    if (squad.rearedThisTick) tacticalPenalty += MORALE_CONFIG.rearPenalty * formMod.flankMoraleMult;
     if (squad.engagedCount >= 2) tacticalPenalty += MORALE_CONFIG.outnumberedPenalty;
     if (state.armyLossesTriggered[squad.team]) {
       // Scale Army Losses penalty with maxMorale so even Lv.5 veterans break decisively

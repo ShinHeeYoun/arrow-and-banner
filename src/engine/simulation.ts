@@ -15,7 +15,9 @@ import {
 
 function hydrateSquad(setup: SquadSetup): SquadState {
   const stats = UNIT_STATS[setup.type];
-  const maxMorale = stats.baseMorale + (setup.level - 1) * LEVEL_BONUS_PER_LEVEL.moraleFlat;
+  const traits = setup.traits ? [...setup.traits] : [];
+  const ironWillBonus = traits.includes('iron_will') ? 14 : 0;
+  const maxMorale = stats.baseMorale + (setup.level - 1) * LEVEL_BONUS_PER_LEVEL.moraleFlat + ironWillBonus;
   const troops = Math.max(0, Math.min(setup.maxTroops, setup.troops));
   return {
     id: setup.id,
@@ -31,11 +33,13 @@ function hydrateSquad(setup: SquadSetup): SquadState {
     currentTroopHp: troops > 0 ? stats.hpPerTroop : 0,
     totalHp: troops * stats.hpPerTroop,
     level: setup.level,
+    traits,
     order: {
       waypoints: setup.order.waypoints.map((p) => ({ x: p.x, y: p.y })),
       pathMode: setup.order.pathMode,
       postPathMode: setup.order.postPathMode,
       formationCols: setup.order.formationCols,
+      startDelay: setup.order.startDelay,
     },
     currentWaypointIndex: 0,
     isMoving: false,
@@ -77,6 +81,7 @@ export function createBattle(config: BattleConfig): BattleState {
     elapsed: 0,
     maxSeconds: config.maxSeconds ?? DEFAULT_MAX_SECONDS,
     squads,
+    terrains: config.terrains ? config.terrains.map((t) => ({ ...t })) : [],
     initialPower,
     armyLossesTriggered: { player: false, enemy: false },
     winner: null,

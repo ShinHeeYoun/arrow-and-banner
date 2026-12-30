@@ -1,11 +1,33 @@
 import { UNIT_STATS } from '../engine/constants';
-import { BattleSummary, UnitType } from '../engine/types';
+import { BattleSummary, UnitType, VeteranTrait } from '../engine/types';
 import { CAMPAIGN_STAGES } from './stages';
 import { CampaignState, MercenarySquad, SettlementReport } from './types';
 
 export const MAX_ROSTER_SIZE = 8;
 export const MAX_SQUAD_LEVEL = 5;
 export const XP_PER_LEVEL = 100;
+
+export const TRAIT_INFO: Record<VeteranTrait, { label: string; desc: string }> = {
+  iron_will: { label: '강철 의지', desc: '최대 사기 +14' },
+  shock_charge: { label: '파괴의 돌격', desc: '돌격 피해·충격 +25%' },
+  tireless: { label: '불굴의 지구력', desc: '피로 누적 -25%' },
+  shield_master: { label: '방패벽 숙련', desc: '근접 방어력 +15%' },
+};
+
+function assignTraitsForLevel(type: UnitType, level: number, existing: VeteranTrait[] = []): VeteranTrait[] {
+  const traits = [...existing];
+  const primary: VeteranTrait =
+    type === 'cavalry' ? 'shock_charge' : type === 'heavy_infantry' ? 'shield_master' : 'tireless';
+  const secondary: VeteranTrait = type === 'cavalry' ? 'tireless' : 'iron_will';
+
+  if (level >= 2 && !traits.includes(primary)) {
+    traits.push(primary);
+  }
+  if (level >= 4 && !traits.includes(secondary)) {
+    traits.push(secondary);
+  }
+  return traits;
+}
 
 function makeSquad(id: string, name: string, type: UnitType): MercenarySquad {
   const stats = UNIT_STATS[type];
@@ -17,6 +39,7 @@ function makeSquad(id: string, name: string, type: UnitType): MercenarySquad {
     maxTroops: stats.maxTroops,
     level: 1,
     xp: 0,
+    traits: [],
     totalKills: 0,
     battlesSurvived: 0,
   };
@@ -137,6 +160,7 @@ export function applyBattleSettlement(
       troops: res.survivingTroops,
       level: newLevel,
       xp: newXp,
+      traits: assignTraitsForLevel(squad.type, newLevel, squad.traits),
       totalKills: squad.totalKills + res.kills,
       battlesSurvived: squad.battlesSurvived + 1,
     });

@@ -10,6 +10,17 @@ export type PostPathMode = 'hold' | 'auto_engage';
 export type MoraleState = 'steady' | 'wavering' | 'routing' | 'shattered';
 export type FatigueState = 'fresh' | 'winded' | 'tired' | 'exhausted';
 export type AttackArc = 'front' | 'flank' | 'rear';
+export type VeteranTrait = 'iron_will' | 'shock_charge' | 'tireless' | 'shield_master';
+
+export interface TerrainZone {
+  id: string;
+  kind: 'hill' | 'forest';
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  label: string;
+}
 
 export interface UnitStats {
   type: UnitType;
@@ -35,8 +46,10 @@ export interface SquadOrder {
   waypoints: Vec2[];
   pathMode: PathMode;
   postPathMode: PostPathMode;
-  /** Number of soldiers per front rank (횡대 폭). Undefined or 0 uses unit default (cavalry wedge / infantry 5-wide). */
+  /** Number of soldiers per front rank (횡대 폭). Undefined or 0 uses unit default (cavalry wedge / infantry block). */
   formationCols?: number;
+  /** Seconds to hold before starting arrow march (0, 5, 10, 15). */
+  startDelay?: number;
 }
 
 export interface SquadSetup {
@@ -49,6 +62,7 @@ export interface SquadSetup {
   troops: number;
   maxTroops: number;
   level: number;
+  traits?: VeteranTrait[];
   order: SquadOrder;
 }
 
@@ -66,6 +80,7 @@ export interface SquadState {
   currentTroopHp: number; // HP pool = (troops - 1) * hpPerTroop + currentTroopHp
   totalHp: number;
   level: number;
+  traits: VeteranTrait[];
   order: SquadOrder;
   currentWaypointIndex: number;
   isMoving: boolean;
@@ -93,6 +108,7 @@ export interface BattleConfig {
   seed: number;
   playerSquads: SquadSetup[];
   enemySquads: SquadSetup[];
+  terrains?: TerrainZone[];
   maxSeconds?: number;
 }
 
@@ -110,6 +126,7 @@ export interface BattleState {
   elapsed: number;
   maxSeconds: number;
   squads: SquadState[];
+  terrains: TerrainZone[];
   initialPower: Record<Team, number>;
   armyLossesTriggered: Record<Team, boolean>;
   winner: Team | null;
