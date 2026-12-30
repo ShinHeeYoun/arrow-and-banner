@@ -22,6 +22,26 @@ export interface TerrainZone {
   label: string;
 }
 
+export interface SoldierEntity {
+  id: number;
+  squadId: string;
+  team: Team;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  inMelee: boolean;
+  attackCooldown: number;
+  slotLocalX: number;
+  slotLocalY: number;
+  phase: number;
+  knockbackTimer: number;
+}
+
 export interface UnitStats {
   type: UnitType;
   label: string;
@@ -38,6 +58,7 @@ export interface UnitStats {
   moveFatigueRate: number;
   fightFatigueRate: number;
   cost: number;
+  mass: number;
   antiChargeFront: boolean;
   description: string;
 }
@@ -102,6 +123,7 @@ export interface SquadState {
   kills: number;
   damageDealt: number;
   initialTroops: number;
+  soldiers: SoldierEntity[];
 }
 
 export interface BattleConfig {

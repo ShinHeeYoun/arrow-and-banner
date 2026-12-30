@@ -6,6 +6,7 @@ import {
   UNIT_STATS,
 } from './constants';
 import { angleTo, getEngagementDistance, isActiveCombatant, normalizeAngle, distance } from './movement';
+import { applyChargeImpactToSoldiers, syncSquadCountsFromSoldiers } from './soldiers';
 import { getFormationCombatModifiers, getTerrainModifiers } from './terrain';
 import { AttackArc, BattleState, SquadState, Vec2 } from './types';
 
@@ -19,6 +20,27 @@ export function classifyAttackArc(attackerPos: Vec2, defenderPos: Vec2, defender
 
 function applyDamage(target: SquadState, damage: number): number {
   if (damage <= 0 || target.troops <= 0) return 0;
+  // If squad has individual soldiers, distribute damage across living soldiers (front/outer first)
+  if (target.soldiers && target.soldiers.length > 0) {
+    let remaining = damage;
+    let lost = 0;
+    for (const s of target.soldiers) {
+      if (!s.alive || remaining <= 0) continue;
+      if (s.hp <= remaining) {
+        remaining -= s.hp;
+        s.hp = 0;
+        s.alive = false;
+        s.inMelee = false;
+        lost++;
+      } else {
+        s.hp -= remaining;
+        remaining = 0;
+      }
+    }
+    syncSquadCountsFromSoldiers(target, lost);
+    return lost;
+  }
+
   const stats = UNIT_STATS[target.type];
   const prevTroops = target.troops;
   target.totalHp = Math.max(0, target.totalHp - damage);
@@ -132,6 +154,16 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
         defender.chargeShockThisTick +=
           (shockBase * arcChargeMult * aFatigue.charge * aTraitCharge) / resistDivisor;
         attacker.stamina = Math.max(0, attacker.stamina - (attacker.type === 'cavalry' ? 10 : 4));
+
+        // Apply physical charge shove & burst casualties directly to impacted front soldiers
+        if (defender.soldiers && defender.soldiers.length > 0 && chargeDamage > 0) {
+          const pushPower = arc === 'rear' ? 1.3 : arc === 'flank' ? 1.1 : 0.85;
+          const chargeKills = applyChargeImpactToSoldiers(attacker, defender, chargeDamage, pushPower);
+          attacker.kills += chargeKills;
+          attacker.damageDealt += chargeDamage;
+          chargeDamage = 0; // already applied directly to soldiers
+        }
+
         state.events.push({
           time: state.elapsed,
           type: 'charge',
@@ -142,12 +174,16 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
       }
     }
 
-    // Continuous melee damage tuned for 80-120 soldier regiments (~40-65s tactical battles)
+    // Continuous melee damage: when individual soldiers are active in live simulation,
+    // stepIndividualSoldiers handles 1-on-1 soldier combat; keep fallback for soldier-less unit tests.
+    const hasSoldiers = attacker.soldiers && attacker.soldiers.length > 0 && defender.soldiers && defender.soldiers.length > 0;
     const troopFactor = Math.max(0.25, Math.sqrt(attacker.troops / aStats.maxTroops));
     const ratio = (effectiveAttack + 4) / (effectiveDefense + 6);
     const variance = 0.9 + rng() * 0.2;
     const arcDamageBonus = arc === 'rear' ? 1.4 : arc === 'flank' ? 1.18 : 1.0;
-    const meleeDamage = effectiveAttack * ratio * troopFactor * arcDamageBonus * variance * 2.4 * dt;
+    const meleeDamage = hasSoldiers
+      ? 0
+      : effectiveAttack * ratio * troopFactor * arcDamageBonus * variance * 2.4 * dt;
     const totalDmg = meleeDamage + chargeDamage;
 
     attacker.damageDealt += totalDmg;

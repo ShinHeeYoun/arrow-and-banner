@@ -4,6 +4,7 @@ import { updateFatigue } from './fatigue';
 import { updateMorale } from './morale';
 import { isActiveCombatant, stepMovement } from './movement';
 import { createPrng } from './prng';
+import { createSquadSoldiers, stepIndividualSoldiers } from './soldiers';
 import {
   BattleConfig,
   BattleState,
@@ -61,6 +62,16 @@ function hydrateSquad(setup: SquadSetup): SquadState {
     kills: 0,
     damageDealt: 0,
     initialTroops: troops,
+    soldiers: createSquadSoldiers(
+      setup.id,
+      setup.team,
+      setup.type,
+      setup.position,
+      setup.facing,
+      troops,
+      setup.maxTroops,
+      setup.order.formationCols,
+    ),
   };
 }
 
@@ -127,6 +138,7 @@ export function stepBattle(state: BattleState, dt = TICK_DT): BattleState {
     updateFatigue(s, dt);
   }
   resolveCombatTick(state, dt, state.rng);
+  stepIndividualSoldiers(state, dt);
   updateMorale(state, dt);
   const outcome = checkWinner(state);
   state.winner = outcome.winner;

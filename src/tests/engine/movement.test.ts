@@ -50,6 +50,7 @@ function makeSquad(
     kills: 0,
     damageDealt: 0,
     initialTroops: stats.maxTroops,
+    soldiers: [],
     ...overrides,
   };
 }
