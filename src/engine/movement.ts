@@ -1,5 +1,6 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, FATIGUE_MODIFIERS, UNIT_STATS } from './constants';
-import { getTerrainModifiers } from './terrain';
+import { classifyAttackArc } from './combat';
+import { getFormationCombatModifiers, getTerrainModifiers } from './terrain';
 import { BattleState, SquadState, Vec2 } from './types';
 
 export function distance(a: Vec2, b: Vec2): number {
@@ -131,6 +132,44 @@ export function stepMovement(state: BattleState, dt: number): void {
       const primary = engagedEnemies[0];
       const wasAlreadyEngaged = squad.engagedTargetId !== null;
       squad.engagedTargetId = primary.id;
+
+      // Cavalry Breakthrough (관통 돌파):
+      // When cavalry has a follow_path arrow extending past a non-braced-heavy enemy,
+      // it can trample/push through at reduced speed instead of stopping dead!
+      const hasFurtherWaypoints =
+        squad.order.pathMode === 'follow_path' &&
+        squad.currentWaypointIndex < squad.order.waypoints.length;
+      const hitBracedHeavyFront =
+        UNIT_STATS[primary.type].antiChargeFront &&
+        !primary.isMoving &&
+        classifyAttackArc(squad.position, primary.position, primary.facing) === 'front';
+
+      if (squad.type === 'cavalry' && hasFurtherWaypoints && !hitBracedHeavyFront) {
+        const nextWp = squad.order.waypoints[squad.currentWaypointIndex];
+        const distWp = distance(squad.position, nextWp);
+        if (distWp <= 18) {
+          squad.currentWaypointIndex++;
+        } else {
+          const desiredAngle = angleTo(squad.position, nextWp);
+          squad.facing = rotateToward(squad.facing, desiredAngle, turnRate * dt);
+          const trampleSpeed = effectiveSpeed * 0.58;
+          squad.velocity = {
+            x: Math.cos(desiredAngle) * trampleSpeed,
+            y: Math.sin(desiredAngle) * trampleSpeed,
+          };
+          squad.position.x = Math.max(
+            squad.radius,
+            Math.min(ARENA_WIDTH - squad.radius, squad.position.x + squad.velocity.x * dt),
+          );
+          squad.position.y = Math.max(
+            squad.radius,
+            Math.min(ARENA_HEIGHT - squad.radius, squad.position.y + squad.velocity.y * dt),
+          );
+          squad.isMoving = true;
+          continue;
+        }
+      }
+
       squad.isMoving = false;
       // Preserve approach velocity on the initial contact tick so combat can resolve charge impact
       if (wasAlreadyEngaged) {
@@ -222,13 +261,60 @@ export function stepMovement(state: BattleState, dt: number): void {
     squad.position.y = Math.max(squad.radius, Math.min(ARENA_HEIGHT - squad.radius, squad.position.y));
   }
 
-  // 4. Gentle separation between overlapping squads so geometric shapes stay readable
+  // 4. Mass Push (전선 밀어내기) between opposing squads locked in melee
+  const squadMap = new Map(squads.map((s) => [s.id, s]));
+  for (const a of squads) {
+    if (!isActiveCombatant(a) || !a.engagedTargetId) continue;
+    const b = squadMap.get(a.engagedTargetId);
+    if (!b || !isActiveCombatant(b) || b.engagedTargetId !== a.id || a.id > b.id) continue;
+
+    const aForm = getFormationCombatModifiers(a.type, a.maxTroops, a.order.formationCols);
+    const bForm = getFormationCombatModifiers(b.type, b.maxTroops, b.order.formationCols);
+    const aPush =
+      UNIT_STATS[a.type].mass *
+      (a.troops / Math.max(1, a.maxTroops)) *
+      (0.5 + 0.5 * (a.morale / Math.max(1, a.maxMorale))) *
+      aForm.chargeResistMult;
+    const bPush =
+      UNIT_STATS[b.type].mass *
+      (b.troops / Math.max(1, b.maxTroops)) *
+      (0.5 + 0.5 * (b.morale / Math.max(1, b.maxMorale))) *
+      bForm.chargeResistMult;
+
+    const ratio = aPush / Math.max(0.01, bPush);
+    if (Math.abs(ratio - 1) > 0.12) {
+      const dx = b.position.x - a.position.x;
+      const dy = b.position.y - a.position.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const pushDir = ratio > 1 ? 1 : -1;
+      const pushSpeed = Math.min(9, Math.abs(aPush - bPush) * 3.8);
+      const shiftX = nx * pushDir * pushSpeed * dt;
+      const shiftY = ny * pushDir * pushSpeed * dt;
+
+      a.position.x = Math.max(a.radius, Math.min(ARENA_WIDTH - a.radius, a.position.x + shiftX * 0.7));
+      a.position.y = Math.max(a.radius, Math.min(ARENA_HEIGHT - a.radius, a.position.y + shiftY * 0.7));
+      b.position.x = Math.max(b.radius, Math.min(ARENA_WIDTH - b.radius, b.position.x + shiftX));
+      b.position.y = Math.max(b.radius, Math.min(ARENA_HEIGHT - b.radius, b.position.y + shiftY));
+    }
+  }
+
+  // 5. Gentle separation between overlapping squads so geometric shapes stay readable
   for (let i = 0; i < squads.length; i++) {
     const a = squads[i];
     if (a.troops <= 0 || a.exitedArena) continue;
     for (let j = i + 1; j < squads.length; j++) {
       const b = squads[j];
       if (b.troops <= 0 || b.exitedArena) continue;
+      // Allow trampling cavalry to pass straight through enemy lines without bouncing back
+      if (
+        a.team !== b.team &&
+        ((a.type === 'cavalry' && a.isMoving && a.engagedTargetId === b.id) ||
+          (b.type === 'cavalry' && b.isMoving && b.engagedTargetId === a.id))
+      ) {
+        continue;
+      }
       const dx = b.position.x - a.position.x;
       const dy = b.position.y - a.position.y;
       const dist = Math.hypot(dx, dy);
