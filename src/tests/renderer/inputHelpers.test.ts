@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { ARENA_HEIGHT } from '../../engine/constants';
+import { ARENA_HEIGHT, ARENA_WIDTH } from '../../engine/constants';
 import {
-  PLAYER_DEPLOY_MAX_X,
+  PLAYER_DEPLOY_MIN_Y,
   canMutateOrders,
   clampToDeployZone,
   hasExceededDragThreshold,
@@ -32,14 +32,14 @@ describe('renderer input helpers', () => {
     expect(drag[drag.length - 1]).toEqual({ x: 200, y: 140 });
   });
 
-  it('clamps squad deployment coordinates within player deploy zone', () => {
-    const clamped = clampToDeployZone({ x: 900, y: -50 }, 22);
-    expect(clamped.x).toBe(PLAYER_DEPLOY_MAX_X - 22);
-    expect(clamped.y).toBe(22);
+  it('clamps squad deployment coordinates within bottom player deploy zone', () => {
+    const clampedTop = clampToDeployZone({ x: 900, y: 100 }, 22);
+    expect(clampedTop.x).toBe(900);
+    expect(clampedTop.y).toBe(PLAYER_DEPLOY_MIN_Y + 22);
 
-    const clampedBottom = clampToDeployZone({ x: -10, y: ARENA_HEIGHT + 100 }, 22);
-    expect(clampedBottom.x).toBe(22);
-    expect(clampedBottom.y).toBe(ARENA_HEIGHT - 22);
+    const clampedOut = clampToDeployZone({ x: ARENA_WIDTH + 50, y: ARENA_HEIGHT + 100 }, 22);
+    expect(clampedOut.x).toBe(ARENA_WIDTH - 22);
+    expect(clampedOut.y).toBe(ARENA_HEIGHT - 22);
   });
 
   it('locks order mutations once battle starts or ends', () => {

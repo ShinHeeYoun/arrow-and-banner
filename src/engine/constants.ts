@@ -1,7 +1,7 @@
 import { AttackArc, FatigueState, UnitStats, UnitType } from './types';
 
-export const ARENA_WIDTH = 1000;
-export const ARENA_HEIGHT = 640;
+export const ARENA_WIDTH = 1200;
+export const ARENA_HEIGHT = 800;
 export const TICK_DT = 1 / 30;
 export const DEFAULT_MAX_SECONDS = 120;
 

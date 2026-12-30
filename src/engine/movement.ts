@@ -87,8 +87,8 @@ export function stepMovement(state: BattleState, dt: number): void {
       if (threat) {
         fleeAngle = angleTo(threat.position, squad.position);
       } else {
-        // Flee toward home side
-        fleeAngle = squad.team === 'player' ? Math.PI : 0;
+        // Flee toward home side (player south +PI/2, enemy north -PI/2)
+        fleeAngle = squad.team === 'player' ? Math.PI / 2 : -Math.PI / 2;
       }
       const fleeSpeed = effectiveSpeed * 1.15;
       squad.facing = rotateToward(squad.facing, fleeAngle, turnRate * 1.5 * dt);

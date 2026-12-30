@@ -1,7 +1,7 @@
 import { ARENA_HEIGHT, ARENA_WIDTH } from '../engine/constants';
 import { Vec2 } from '../engine/types';
 
-export const PLAYER_DEPLOY_MAX_X = 360;
+export const PLAYER_DEPLOY_MIN_Y = 520;
 export type BattlePhase = 'prep' | 'battle' | 'ended';
 
 export function canMutateOrders(phase: BattlePhase): boolean {
@@ -14,8 +14,8 @@ export function hasExceededDragThreshold(downPt: Vec2, currentPt: Vec2, minDrag 
 
 export function clampToDeployZone(pos: Vec2, radius: number): Vec2 {
   return {
-    x: Math.max(radius, Math.min(PLAYER_DEPLOY_MAX_X - radius, pos.x)),
-    y: Math.max(radius, Math.min(ARENA_HEIGHT - radius, pos.y)),
+    x: Math.max(radius, Math.min(ARENA_WIDTH - radius, pos.x)),
+    y: Math.max(PLAYER_DEPLOY_MIN_Y + radius, Math.min(ARENA_HEIGHT - radius, pos.y)),
   };
 }
 
