@@ -3,6 +3,7 @@ import {
   computeFormationSlots,
   createSoldierVisualManager,
   syncAndStepSoldiers,
+  triggerChargeImpact,
 } from '../../renderer/soldierVisuals';
 
 describe('soldierVisuals individual soldier clusters', () => {
@@ -79,5 +80,36 @@ describe('soldierVisuals individual soldier clusters', () => {
 
     expect(agents.filter((a) => a.alive)).toHaveLength(14);
     expect(agents.filter((a) => !a.alive)).toHaveLength(6);
+  });
+
+  it('applies physical knockback velocity and screen shake on cavalry charge impact', () => {
+    const mgr = createSoldierVisualManager();
+    syncAndStepSoldiers(
+      mgr,
+      [
+        {
+          id: 'def',
+          team: 'enemy',
+          type: 'infantry',
+          position: { x: 600, y: 400 },
+          facing: Math.PI / 2,
+          troops: 100,
+          maxTroops: 100,
+          moraleState: 'steady',
+          engagedTargetId: null,
+          isMoving: false,
+          exitedArena: false,
+        },
+      ],
+      0.016,
+      true,
+    );
+
+    triggerChargeImpact(mgr, { x: 600, y: 460 }, 'def', 1.2);
+
+    expect(mgr.shakeIntensity).toBeGreaterThan(5);
+    const knocked = mgr.squads.get('def')!.filter((a) => a.knockbackTimer > 0);
+    expect(knocked.length).toBeGreaterThan(10);
+    expect(mgr.particles.length).toBeGreaterThan(5);
   });
 });
