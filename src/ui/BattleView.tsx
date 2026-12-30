@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ARENA_HEIGHT, ARENA_WIDTH, TICK_DT, UNIT_STATS } from '../engine/constants';
+import { ARENA_HEIGHT, ARENA_WIDTH, TICK_DT } from '../engine/constants';
 import { generateEnemyOrders } from '../engine/ai';
+import { isActiveCombatant } from '../engine/movement';
 import { buildBattleSummary, createBattle, stepBattle } from '../engine/simulation';
 import {
   BattleState,
@@ -11,10 +12,15 @@ import {
   Vec2,
 } from '../engine/types';
 import { SettlementReport } from '../campaign/types';
+import { tacticalAudio } from '../renderer/audio';
 import { renderBattlefield } from '../renderer/canvasRenderer';
 import { PrepToolMode, attachCanvasInput } from '../renderer/inputController';
 import { BattlePhase, canMutateOrders } from '../renderer/inputHelpers';
-import { isActiveCombatant } from '../engine/movement';
+import {
+  SquadVisualSnapshot,
+  createSoldierVisualManager,
+  syncAndStepSoldiers,
+} from '../renderer/soldierVisuals';
 
 interface BattleViewProps {
   title: string;
@@ -45,7 +51,14 @@ export function BattleView({
   );
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
+  const [muted, setMuted] = useState(tacticalAudio.muted);
+
+  const initialPlayerTroops = initialPlayerSquads.reduce((acc, s) => acc + s.troops, 0);
+  const initialEnemyTroops = initialEnemySquads.reduce((acc, s) => acc + s.troops, 0);
+
   const [hudStats, setHudStats] = useState({
+    playerTroops: initialPlayerTroops,
+    enemyTroops: initialEnemyTroops,
     playerActive: initialPlayerSquads.length,
     enemyActive: initialEnemySquads.length,
     elapsed: 0,
@@ -54,6 +67,8 @@ export function BattleView({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const battleRef = useRef<BattleState | null>(null);
+  const soldierMgrRef = useRef(createSoldierVisualManager());
+  const lastAudioEventIdxRef = useRef(0);
   const phaseRef = useRef<BattlePhase>(phase);
   const toolModeRef = useRef<PrepToolMode>(toolMode);
   const playerSquadsRef = useRef<SquadSetup[]>(playerSquads);
@@ -73,7 +88,6 @@ export function BattleView({
   pausedRef.current = paused;
   speedRef.current = speed;
 
-  // Attach pre-battle canvas pointer input
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -100,7 +114,6 @@ export function BattleView({
     });
   }, []);
 
-  // Main render + fixed-timestep battle loop
   useEffect(() => {
     let animId = 0;
     let lastTime = performance.now();
@@ -108,7 +121,7 @@ export function BattleView({
     let lastHudUpdate = 0;
 
     const frame = (now: number) => {
-      const dtSec = Math.min(0.1, (now - lastTime) / 1000);
+      const dtSec = Math.min(0.08, (now - lastTime) / 1000);
       lastTime = now;
 
       if (phaseRef.current === 'battle' && battleRef.current && !pausedRef.current) {
@@ -119,21 +132,69 @@ export function BattleView({
         }
 
         const b = battleRef.current;
+        // Trigger procedural audio for new battle events
+        while (lastAudioEventIdxRef.current < b.events.length) {
+          const ev = b.events[lastAudioEventIdxRef.current++];
+          if (ev.type === 'charge') tacticalAudio.playChargeHorn();
+          else if (ev.type === 'rout' || ev.type === 'army_losses') tacticalAudio.playRoutAlert();
+        }
+
         if (now - lastHudUpdate >= 180 || b.winner !== null) {
           lastHudUpdate = now;
-          const playerActive = b.squads.filter((s) => s.team === 'player' && isActiveCombatant(s)).length;
-          const enemyActive = b.squads.filter((s) => s.team === 'enemy' && isActiveCombatant(s)).length;
-          setHudStats({ playerActive, enemyActive, elapsed: b.elapsed });
+          const playerActiveSquads = b.squads.filter((s) => s.team === 'player' && isActiveCombatant(s));
+          const enemyActiveSquads = b.squads.filter((s) => s.team === 'enemy' && isActiveCombatant(s));
+          setHudStats({
+            playerTroops: playerActiveSquads.reduce((acc, s) => acc + s.troops, 0),
+            enemyTroops: enemyActiveSquads.reduce((acc, s) => acc + s.troops, 0),
+            playerActive: playerActiveSquads.length,
+            enemyActive: enemyActiveSquads.length,
+            elapsed: b.elapsed,
+          });
         }
 
         if (b.winner !== null && !finishedSentRef.current) {
           finishedSentRef.current = true;
           const summary = buildBattleSummary(b);
+          tacticalAudio.playOutcome(summary.winner === 'player');
           setLocalSummary(summary);
           setPhase('ended');
           onBattleFinished(summary);
         }
       }
+
+      // Update individual soldier cluster visuals
+      const isPrep = phaseRef.current === 'prep';
+      const snapshots: SquadVisualSnapshot[] =
+        isPrep || !battleRef.current
+          ? [...playerSquadsRef.current, ...initialEnemySquads].map((s) => ({
+              id: s.id,
+              team: s.team,
+              type: s.type,
+              position: s.position,
+              facing: s.facing,
+              troops: s.troops,
+              maxTroops: s.maxTroops,
+              moraleState: 'steady',
+              engagedTargetId: null,
+              isMoving: false,
+              exitedArena: false,
+            }))
+          : battleRef.current.squads.map((s) => ({
+              id: s.id,
+              team: s.team,
+              type: s.type,
+              position: s.position,
+              facing: s.facing,
+              troops: s.troops,
+              maxTroops: s.maxTroops,
+              moraleState: s.moraleState,
+              engagedTargetId: s.engagedTargetId,
+              isMoving: s.isMoving,
+              exitedArena: s.exitedArena,
+            }));
+
+      const visualDt = pausedRef.current && !isPrep ? 0 : dtSec * (isPrep ? 1 : speedRef.current);
+      syncAndStepSoldiers(soldierMgrRef.current, snapshots, visualDt, isPrep);
 
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
@@ -146,6 +207,7 @@ export function BattleView({
           selectedSquadId: selectedRef.current,
           activeDragPath: dragPreviewRef.current.points,
           activeDragSquadId: dragPreviewRef.current.squadId,
+          soldierManager: soldierMgrRef.current,
         });
       }
 
@@ -158,7 +220,9 @@ export function BattleView({
 
   const selectedSquad = playerSquads.find((s) => s.id === selectedSquadId) ?? null;
 
-  const updateOrderField = (patch: Partial<{ pathMode: PathMode; postPathMode: PostPathMode; waypoints: Vec2[] }>) => {
+  const updateOrderField = (
+    patch: Partial<{ pathMode: PathMode; postPathMode: PostPathMode; waypoints: Vec2[] }>,
+  ) => {
     if (!canMutateOrders(phase) || !selectedSquadId) return;
     setPlayerSquads((prev) =>
       prev.map((s) =>
@@ -178,7 +242,7 @@ export function BattleView({
   const resetSelectedFacing = () => {
     if (!canMutateOrders(phase) || !selectedSquadId) return;
     setPlayerSquads((prev) =>
-      prev.map((s) => (s.id === selectedSquadId ? { ...s, facing: 0 } : s)),
+      prev.map((s) => (s.id === selectedSquadId ? { ...s, facing: -Math.PI / 2 } : s)),
     );
   };
 
@@ -203,213 +267,210 @@ export function BattleView({
       playerSquads,
       enemySquads: enemyWithOrders,
     });
+    lastAudioEventIdxRef.current = 0;
     finishedSentRef.current = false;
     setPaused(false);
+    tacticalAudio.playWarDrum();
     setPhase('battle');
   };
 
+  const toggleMute = () => {
+    const next = !muted;
+    tacticalAudio.muted = next;
+    setMuted(next);
+  };
+
+  const handleBackClick = () => {
+    if (phase === 'battle') {
+      const ok = window.confirm('전투가 진행 중입니다. 정말 퇴각하고 전장을 나가시겠습니까?');
+      if (!ok) return;
+    }
+    onExit();
+  };
+
+  const totalPower = Math.max(1, hudStats.playerTroops + hudStats.enemyTroops);
+  const playerRatioPct = Math.round((hudStats.playerTroops / totalPower) * 100);
+
   return (
-    <div>
-      <div className="battle-layout">
-        <div className="canvas-wrap">
-          <div className="hud-bar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <strong>{title}</strong>
-              <span className="badge">
-                {phase === 'prep'
-                  ? '작전 수립 (명령 가능)'
-                  : phase === 'battle'
-                    ? '전투 진행 중 (명령 잠금)'
-                    : '전투 종료'}
-              </span>
-            </div>
+    <div className="battle-viewport">
+      {/* Top Floating War HUD */}
+      <header className="battle-top-hud">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button onClick={handleBackClick} style={{ padding: '6px 10px' }}>
+            ← 나가기
+          </button>
+          <strong className="serif" style={{ color: 'var(--gold-bright)' }}>
+            {title}
+          </strong>
+          <span className="badge">
+            {phase === 'prep' ? '배치 · 화살표 작전' : phase === 'battle' ? '교전 중 (명령 잠금)' : '전투 종료'}
+          </span>
+        </div>
 
-            {phase === 'prep' ? (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  className={toolMode === 'arrow' ? 'active-tab' : ''}
-                  onClick={() => setToolMode('arrow')}
-                >
-                  화살표 그리기
-                </button>
-                <button
-                  className={toolMode === 'move' ? 'active-tab' : ''}
-                  onClick={() => setToolMode('move')}
-                >
-                  배치 이동
-                </button>
-                <button onClick={clearAllArrows}>전체 화살표 지우기</button>
-                <button className="success" onClick={startBattle}>
-                  전투 시작 ⚔
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="subtext">
-                  아군 {hudStats.playerActive} vs 적군 {hudStats.enemyActive} ·{' '}
-                  {hudStats.elapsed.toFixed(1)}s
-                </span>
-                {phase === 'battle' && (
-                  <>
-                    <button onClick={() => setPaused((p) => !p)}>
-                      {paused ? '재개' : '일시정지'}
-                    </button>
-                    <button
-                      className={speed === 2 ? 'active-tab' : ''}
-                      onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
-                    >
-                      {speed}x 배속
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+        {/* Total War Balance of Power Bar */}
+        <div className="balance-bar-wrap">
+          <div className="balance-bar-labels">
+            <span style={{ color: '#93c5fd' }}>
+              아군 {hudStats.playerTroops}명 ({hudStats.playerActive}부대)
+            </span>
+            <span style={{ color: 'var(--muted)' }}>
+              {phase === 'prep' ? '전력 균형' : `${hudStats.elapsed.toFixed(1)}s`}
+            </span>
+            <span style={{ color: '#fca5a5' }}>
+              적군 {hudStats.enemyTroops}명 ({hudStats.enemyActive}부대)
+            </span>
           </div>
-
-          <canvas
-            ref={canvasRef}
-            width={ARENA_WIDTH}
-            height={ARENA_HEIGHT}
-            className={`battle-canvas ${phase === 'prep' ? '' : 'locked'}`}
-          />
-
-          <div className="legend-row">
-            <span>■ 중보병 (정면 최강·기병 저지)</span>
-            <span>● 보병 (균형·지구력 우수)</span>
-            <span>▲ 기병 (측후면 돌격 특화)</span>
-            <span style={{ color: '#38bdf8' }}>━ 경로 우선</span>
-            <span style={{ color: '#f59e0b' }}>┅ 교전 우선</span>
+          <div className="balance-bar-track">
+            <div className="balance-bar-player" style={{ width: `${playerRatioPct}%` }} />
           </div>
         </div>
 
-        <aside className="side-panel">
-          <div className="card">
-            <h2>부대 사전 전술 설정</h2>
-            {phase !== 'prep' ? (
-              <p className="subtext">
-                전투가 시작되어 명령을 변경할 수 없습니다. 사전에 지시한 화살표와 교전 성향대로
-                부대가 자율 교전합니다.
-              </p>
-            ) : !selectedSquad ? (
-              <p className="subtext">전장에서 아군 부대를 클릭해 선택하세요.</p>
-            ) : (
-              <div>
-                <div className="squad-title" style={{ marginBottom: 4 }}>
-                  <span>{selectedSquad.name}</span>
-                  <span className="badge level">Lv.{selectedSquad.level}</span>
-                </div>
-                <div className="subtext" style={{ marginBottom: 12 }}>
-                  {UNIT_STATS[selectedSquad.type].description}
-                </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+          {phase === 'battle' && (
+            <>
+              <button onClick={() => setPaused((p) => !p)}>{paused ? '▶ 재개' : '⏸ 정지'}</button>
+              <button
+                className={speed === 2 ? 'active-tab' : ''}
+                onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+              >
+                {speed}x
+              </button>
+            </>
+          )}
+          <button onClick={toggleMute} title="효과음 켜기/끄기">
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </div>
+      </header>
 
-                <div style={{ marginBottom: 12 }}>
-                  <div className="subtext">1. 이동 중 교전 성향</div>
-                  <div className="toggle-row">
-                    <button
-                      className={selectedSquad.order.pathMode === 'follow_path' ? 'active-tab' : ''}
-                      onClick={() => updateOrderField({ pathMode: 'follow_path' })}
-                    >
-                      경로 우선
-                    </button>
-                    <button
-                      className={
-                        selectedSquad.order.pathMode === 'engage_on_sight' ? 'active-tab' : ''
-                      }
-                      onClick={() => updateOrderField({ pathMode: 'engage_on_sight' })}
-                    >
-                      교전 우선
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: 12 }}>
-                  <div className="subtext">2. 화살표 없음 / 완료 후 행동</div>
-                  <div className="toggle-row">
-                    <button
-                      className={selectedSquad.order.postPathMode === 'hold' ? 'active-tab' : ''}
-                      onClick={() => updateOrderField({ postPathMode: 'hold' })}
-                    >
-                      대기 (방어)
-                    </button>
-                    <button
-                      className={
-                        selectedSquad.order.postPathMode === 'auto_engage' ? 'active-tab' : ''
-                      }
-                      onClick={() => updateOrderField({ postPathMode: 'auto_engage' })}
-                    >
-                      자동 교전
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: 12 }}>
-                  <div className="subtext">
-                    3. 초기 바라보는 방향 ({Math.round(((selectedSquad.facing * 180) / Math.PI + 360) % 360)}°)
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, marginTop: 6 }}>
-                    <button onClick={() => rotateSelectedFacing(-30)}>↺ -30°</button>
-                    <button onClick={resetSelectedFacing}>정면 0°</button>
-                    <button onClick={() => rotateSelectedFacing(30)}>↻ +30°</button>
-                  </div>
-                </div>
-
-                <button
-                  style={{ width: '100%' }}
-                  onClick={() => updateOrderField({ waypoints: [] })}
-                >
-                  선택 부대 화살표 지우기
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="card">
-            <h2>조작 안내</h2>
-            <div className="subtext" style={{ lineHeight: 1.6 }}>
-              • <strong>부대 위에서 드래그</strong>: 화살표 이동 경로 그리기
-              <br />• <strong>배치 이동 모드 (또는 Shift+드래그)</strong>: 아군 구역 내 위치 조정
-              <br />• 적의 <strong>측면·후면</strong>을 노려 사기 붕괴와 연쇄 패주를 유도하세요.
-            </div>
-            <button style={{ width: '100%', marginTop: 12 }} onClick={onExit}>
-              {mode === 'campaign' ? '허브로 돌아가기' : '편성 화면으로'}
-            </button>
-          </div>
-        </aside>
+      {/* Main Full-Viewport Canvas Area */}
+      <div className="battle-stage-area">
+        <canvas
+          ref={canvasRef}
+          width={ARENA_WIDTH}
+          height={ARENA_HEIGHT}
+          className={`battle-canvas-full ${phase === 'prep' ? '' : 'locked'}`}
+        />
       </div>
 
+      {/* Bottom Prep Command Dock (completely hidden once battle begins for pure immersion) */}
+      {phase === 'prep' && (
+        <footer className="battle-bottom-dock">
+          <div className="dock-group">
+            <button
+              className={toolMode === 'arrow' ? 'active-tab' : ''}
+              onClick={() => setToolMode('arrow')}
+            >
+              ↗ 화살표 그리기
+            </button>
+            <button
+              className={toolMode === 'move' ? 'active-tab' : ''}
+              onClick={() => setToolMode('move')}
+            >
+              ✥ 배치 이동
+            </button>
+            <button onClick={clearAllArrows}>전체 지우기</button>
+          </div>
+
+          <div className="dock-divider" />
+
+          {selectedSquad ? (
+            <div className="dock-group">
+              <strong style={{ color: 'var(--gold-bright)', marginRight: 4 }}>
+                {selectedSquad.name}
+              </strong>
+              <span className="dock-label">이동중:</span>
+              <button
+                className={selectedSquad.order.pathMode === 'follow_path' ? 'active-tab' : ''}
+                onClick={() => updateOrderField({ pathMode: 'follow_path' })}
+              >
+                경로 우선
+              </button>
+              <button
+                className={selectedSquad.order.pathMode === 'engage_on_sight' ? 'active-tab' : ''}
+                onClick={() => updateOrderField({ pathMode: 'engage_on_sight' })}
+              >
+                교전 우선
+              </button>
+
+              <span className="dock-label" style={{ marginLeft: 6 }}>
+                완료후:
+              </span>
+              <button
+                className={selectedSquad.order.postPathMode === 'hold' ? 'active-tab' : ''}
+                onClick={() => updateOrderField({ postPathMode: 'hold' })}
+              >
+                대기
+              </button>
+              <button
+                className={selectedSquad.order.postPathMode === 'auto_engage' ? 'active-tab' : ''}
+                onClick={() => updateOrderField({ postPathMode: 'auto_engage' })}
+              >
+                자동 교전
+              </button>
+
+              <span className="dock-label" style={{ marginLeft: 6 }}>
+                방향:
+              </span>
+              <button onClick={() => rotateSelectedFacing(-30)}>↺</button>
+              <button onClick={resetSelectedFacing}>북쪽</button>
+              <button onClick={() => rotateSelectedFacing(30)}>↻</button>
+              <button onClick={() => updateOrderField({ waypoints: [] })}>선 지우기</button>
+            </div>
+          ) : (
+            <span className="subtext">하단 아군 부대를 클릭하거나 드래그해 작전을 지시하세요.</span>
+          )}
+
+          <button className="war-cta" onClick={startBattle} style={{ padding: '10px 22px' }}>
+            전투 개시 ⚔
+          </button>
+        </footer>
+      )}
+
+      {/* Dramatic Settlement Overlay */}
       {phase === 'ended' && localSummary && (
         <div className="modal-backdrop">
           <div className="modal-card">
-            <h2>{localSummary.winner === 'player' ? '승리!' : '패배...'}</h2>
-            <div className="subtext" style={{ marginBottom: 14 }}>
-              전투 시간 {localSummary.elapsed.toFixed(1)}초
-              {localSummary.timedOut ? ' (시간 종료 판정)' : ' (적 사기 완전 붕괴)'}
+            <h2
+              style={{
+                color: localSummary.winner === 'player' ? 'var(--gold-bright)' : '#f87171',
+              }}
+            >
+              {localSummary.winner === 'player' ? '승 리' : '패 배'}
+            </h2>
+            <div className="subtext" style={{ textAlign: 'center', marginBottom: 18 }}>
+              전투 시간 {localSummary.elapsed.toFixed(1)}초 ·{' '}
+              {localSummary.timedOut ? '시간 종료 판정' : '적 사기 완전 붕괴'}
             </div>
 
             {mode === 'campaign' && settlementReport && (
-              <div style={{ marginBottom: 16 }}>
+              <div style={{ marginBottom: 20 }}>
                 <div className="stat-line">
-                  <span>획득 골드</span>
-                  <strong style={{ color: 'var(--gold)' }}>
-                    +{settlementReport.goldEarned}G
+                  <span>전리품 / 용병 보수</span>
+                  <strong style={{ color: 'var(--gold-bright)' }}>
+                    +{settlementReport.goldEarned} G
                     {settlementReport.wasReplay ? ' (재도전 보상)' : ''}
                   </strong>
                 </div>
                 <div className="stat-line">
-                  <span>아군 총 전사자</span>
+                  <span>아군 전사자</span>
                   <span>{settlementReport.totalCasualties}명</span>
                 </div>
                 <div className="stat-line">
                   <span>전멸 (영구 소멸)</span>
-                  <span style={{ color: settlementReport.destroyedSquadNames.length ? 'var(--danger)' : 'inherit' }}>
+                  <span
+                    style={{
+                      color: settlementReport.destroyedSquadNames.length ? '#f87171' : 'inherit',
+                    }}
+                  >
                     {settlementReport.destroyedSquadNames.length > 0
                       ? settlementReport.destroyedSquadNames.join(', ')
                       : '없음'}
                   </span>
                 </div>
                 <div className="stat-line">
-                  <span>레벨업 부대</span>
-                  <span style={{ color: 'var(--success)' }}>
+                  <span>승급한 부대</span>
+                  <span style={{ color: '#86efac' }}>
                     {settlementReport.leveledUpSquadNames.length > 0
                       ? settlementReport.leveledUpSquadNames.join(', ')
                       : '없음'}
@@ -421,11 +482,11 @@ export function BattleView({
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               {mode === 'skirmish' && onRematch && (
                 <button className="primary" onClick={onRematch}>
-                  다시 싸우기
+                  재전투
                 </button>
               )}
-              <button className="success" onClick={onExit}>
-                {mode === 'campaign' ? '용병단 허브로' : '편성으로 돌아가기'}
+              <button className="gold-cta" onClick={onExit}>
+                {mode === 'campaign' ? '병력 화면으로 →' : '편성 화면으로'}
               </button>
             </div>
           </div>
