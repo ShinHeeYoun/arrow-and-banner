@@ -483,3 +483,173 @@ button.active-tab {
   border-bottom: 1px solid rgba(212, 168, 83, 0.16);
   font-size: 0.94rem;
 }
+
+/* Medieval Mercenary Notice Board */
+.notice-board {
+  position: relative;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 2px,
+      transparent 2px,
+      transparent 18px
+    ),
+    radial-gradient(circle at 50% 40%, #3a291c 0%, #241810 85%);
+  border: 10px solid #3f2818;
+  box-shadow:
+    inset 0 0 42px rgba(0, 0, 0, 0.78),
+    0 16px 40px rgba(0, 0, 0, 0.65);
+  border-radius: 10px;
+  padding: 28px 26px 34px;
+}
+
+.notice-board-plaque {
+  text-align: center;
+  margin: 0 auto 24px;
+  max-width: 340px;
+  padding: 8px 18px;
+  background: linear-gradient(180deg, #2b1d12 0%, #1b120b 100%);
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.notice-board-plaque h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--gold-bright);
+  letter-spacing: 0.14em;
+}
+
+.notice-board-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  gap: 8px;
+  padding: 10px 6px 14px;
+}
+
+@media (max-width: 820px) {
+  .notice-board-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .notice-board-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.contract-paper {
+  position: relative;
+  background:
+    radial-gradient(circle at 80% 15%, rgba(161, 114, 58, 0.14) 0%, transparent 45%),
+    linear-gradient(160deg, #efe2c4 0%, #e0c89d 62%, #ccb07d 100%);
+  color: #24180e;
+  border: 1px solid #9c7b4b;
+  border-radius: 3px;
+  padding: 24px 18px 18px;
+  box-shadow:
+    3px 8px 18px rgba(0, 0, 0, 0.55),
+    inset 0 0 22px rgba(112, 74, 34, 0.22);
+  transform: rotate(var(--tilt, 0deg)) translate(var(--tx, 0px), var(--ty, 0px));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, z-index 0s;
+  z-index: var(--base-z, 1);
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 220px;
+}
+
+.contract-paper:hover:not(.locked) {
+  transform: rotate(0deg) translateY(-12px) scale(1.07);
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.8),
+    0 0 0 2px #d4a853;
+  z-index: 50;
+}
+
+.contract-paper.selected {
+  box-shadow:
+    0 14px 28px rgba(0, 0, 0, 0.72),
+    0 0 0 3px #b91c1c;
+  z-index: 20;
+}
+
+.contract-paper.selected:hover {
+  z-index: 60;
+}
+
+.contract-paper.locked {
+  filter: sepia(0.45) brightness(0.65);
+  cursor: not-allowed;
+}
+
+.paper-pin {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d6c5a3 0%, #5c4938 55%, #241a12 100%);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
+}
+
+.wax-seal {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #dc2626 0%, #991b1b 65%, #5c0f0f 100%);
+  border: 2px solid #7f1d1d;
+  color: #fde68a;
+  font-family: 'Georgia', serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+  transform: rotate(-12deg);
+}
+
+.contract-title {
+  font-family: 'Georgia', 'Noto Serif KR', serif;
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: #2b180a;
+  border-bottom: 1px dashed rgba(74, 46, 22, 0.4);
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.contract-body {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #3d2817;
+  margin-bottom: 10px;
+}
+
+.contract-enemies {
+  font-size: 0.78rem;
+  color: #5c2818;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.contract-reward {
+  font-family: 'Georgia', serif;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #7c2d12;
+  padding-top: 6px;
+  border-top: 1px solid rgba(74, 46, 22, 0.25);
+}

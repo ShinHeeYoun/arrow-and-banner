@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { UNIT_STATS } from '../engine/constants';
 import { UnitType } from '../engine/types';
 import {
@@ -186,6 +187,15 @@ export function RosterStep({
   );
 }
 
+const PAPER_LAYOUT = [
+  { tilt: '-3.2deg', tx: '4px', ty: '6px', z: 2 },
+  { tilt: '2.1deg', tx: '-6px', ty: '-4px', z: 3 },
+  { tilt: '-1.8deg', tx: '-4px', ty: '10px', z: 2 },
+  { tilt: '2.8deg', tx: '6px', ty: '-8px', z: 4 },
+  { tilt: '-2.5deg', tx: '-2px', ty: '4px', z: 3 },
+  { tilt: '1.6deg', tx: '-8px', ty: '-6px', z: 5 },
+];
+
 export function StageSelectStep({
   campaign,
   selectedStageId,
@@ -209,63 +219,94 @@ export function StageSelectStep({
         onReturnTitle={onReturnTitle}
       />
 
-      <section className="war-card">
-        <div className="step-title-row">
-          <div>
-            <h2>출전할 전장 선택</h2>
-            <div className="subtext">
-              정찰 보고를 확인하고 다음 의뢰를 선택하십시오. 클리어한 전장도 재도전할 수 있습니다.
-            </div>
-          </div>
+      <section className="notice-board">
+        <div className="notice-board-plaque">
+          <h2>용 병 의 뢰 게 시 판</h2>
         </div>
 
-        <div className="list-stack">
+        <div className="notice-board-grid">
           {CAMPAIGN_STAGES.map((stage, idx) => {
             const cleared = campaign.clearedStageIds.includes(stage.id);
             const unlocked =
               idx === 0 || campaign.clearedStageIds.includes(CAMPAIGN_STAGES[idx - 1].id);
             const selected = stage.id === selectedStageId;
             const replayGold = Math.round(stage.winGold * 0.6);
+            const layout = PAPER_LAYOUT[idx % PAPER_LAYOUT.length];
 
             const enemySummary = stage.enemies
               .map((e) => `${SHAPE_ICON[e.type]}${UNIT_STATS[e.type].label}`)
               .join(' · ');
 
             return (
-              <div
+              <article
                 key={stage.id}
-                className={`item-row ${unlocked ? '' : 'locked'} ${selected ? 'selected-stage' : ''}`}
-                style={{ cursor: unlocked ? 'pointer' : 'not-allowed' }}
+                className={`contract-paper ${unlocked ? '' : 'locked'} ${selected ? 'selected' : ''}`}
+                style={
+                  {
+                    '--tilt': layout.tilt,
+                    '--tx': layout.tx,
+                    '--ty': layout.ty,
+                    '--base-z': layout.z,
+                  } as CSSProperties
+                }
                 onClick={() => unlocked && onPickStage(stage)}
               >
+                <div className="paper-pin" />
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-                    <span>{stage.title}</span>
-                    <span className="badge">{stage.difficulty}</span>
-                    {cleared && <span className="badge cleared">클리어</span>}
+                  <div className="contract-title">
+                    {stage.title}
+                    <span
+                      style={{
+                        float: 'right',
+                        fontSize: '0.72rem',
+                        color: '#7c2d12',
+                        fontWeight: 700,
+                      }}
+                    >
+                      [{stage.difficulty}]
+                    </span>
                   </div>
-                  <div className="subtext" style={{ marginTop: 4 }}>
-                    {stage.description}
+                  <div className="contract-body">
+                    {unlocked ? stage.description : '이전 의뢰를 완수해야 봉인이 해제됩니다.'}
                   </div>
-                  <div className="subtext" style={{ marginTop: 4 }}>
-                    적 전력 ({stage.enemies.length}부대): {enemySummary}
+                  {unlocked && (
+                    <div className="contract-enemies">
+                      적군 {stage.enemies.length}부대: {enemySummary}
+                    </div>
+                  )}
+                </div>
+
+                <div className="contract-reward">
+                  보수: +{cleared ? `${replayGold}G (재의뢰)` : `${stage.winGold}G`}
+                  <div style={{ fontSize: '0.74rem', fontWeight: 400, color: '#5c4028' }}>
+                    패전 회수금 +{stage.loseGold}G
                   </div>
                 </div>
-                <div style={{ textAlign: 'right', minWidth: 130 }}>
-                  <div style={{ color: 'var(--gold-bright)', fontWeight: 700 }}>
-                    승리 +{cleared ? `${replayGold}G` : `${stage.winGold}G`}
+
+                {selected && <div className="wax-seal">수락</div>}
+                {!selected && cleared && (
+                  <div
+                    className="wax-seal"
+                    style={{
+                      background: 'radial-gradient(circle at 35% 30%, #2f6f3e 0%, #1d4a28 100%)',
+                      borderColor: '#14331b',
+                    }}
+                  >
+                    완수
                   </div>
-                  <div className="subtext">패배 +{stage.loseGold}G</div>
-                </div>
-              </div>
+                )}
+              </article>
             );
           })}
         </div>
 
-        <div className="step-footer">
+        <div
+          className="step-footer"
+          style={{ borderTopColor: 'rgba(212, 168, 83, 0.25)', marginTop: 18 }}
+        >
           <button onClick={onBack}>← 병력 화면</button>
           <button className="gold-cta" onClick={onNextShop}>
-            구매 · 보급 단계로 →
+            선택한 의뢰 수락 · 보급으로 →
           </button>
         </div>
       </section>
