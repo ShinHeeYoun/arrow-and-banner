@@ -4,8 +4,10 @@ import {
   PLAYER_DEPLOY_MIN_Y,
   canMutateOrders,
   clampToDeployZone,
+  estimatePathEtaSeconds,
   hasExceededDragThreshold,
   hitTestSquad,
+  selectSquadsInBox,
   simplifyWaypoints,
 } from '../../renderer/inputHelpers';
 
@@ -71,5 +73,21 @@ describe('renderer input helpers', () => {
       { x: 102, y: 101 },
     ]);
     expect(outAndBack).toEqual([]);
+  });
+
+  it('selects all squads inside a marquee drag box regardless of drag direction', () => {
+    const squads = [
+      { id: 'a', position: { x: 200, y: 700 } },
+      { id: 'b', position: { x: 350, y: 750 } },
+      { id: 'c', position: { x: 800, y: 750 } },
+    ];
+    const hits = selectSquadsInBox({ start: { x: 400, y: 800 }, end: { x: 150, y: 650 } }, squads);
+    expect(hits).toEqual(['a', 'b']);
+  });
+
+  it('computes arrow ETA from path length, unit speed, and startDelay', () => {
+    // Cavalry speed = 68, distance = 680 -> 10s + 5s delay = 15s
+    const eta = estimatePathEtaSeconds({ x: 200, y: 800 }, [{ x: 200, y: 120 }], 'cavalry', 5);
+    expect(eta).toBe(15);
   });
 });

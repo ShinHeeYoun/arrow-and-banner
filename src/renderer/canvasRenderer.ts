@@ -5,18 +5,35 @@ import {
   FATIGUE_MODIFIERS,
   UNIT_STATS,
 } from '../engine/constants';
-import { BattleState, SquadOrder, SquadSetup, SquadState, UnitType, Vec2 } from '../engine/types';
-import { BattlePhase, PLAYER_DEPLOY_MIN_Y } from './inputHelpers';
+import {
+  BattleState,
+  SquadOrder,
+  SquadSetup,
+  SquadState,
+  TerrainZone,
+  UnitType,
+  Vec2,
+} from '../engine/types';
+import {
+  BattlePhase,
+  CameraState,
+  MarqueeBox,
+  PLAYER_DEPLOY_MIN_Y,
+  estimatePathEtaSeconds,
+} from './inputHelpers';
 import { SoldierAgent, SoldierVisualManager } from './soldierVisuals';
 
 export interface RenderOptions {
   phase: BattlePhase;
   prepPlayerSquads: SquadSetup[];
   prepEnemySquads: SquadSetup[];
+  terrains: TerrainZone[];
   battleState: BattleState | null;
-  selectedSquadId: string | null;
+  selectedSquadIds: string[];
   activeDragPath: Vec2[] | null;
   activeDragSquadId: string | null;
+  marqueeBox: MarqueeBox | null;
+  camera: CameraState;
   soldierManager: SoldierVisualManager;
 }
 
@@ -126,10 +143,62 @@ function drawWarMapBackground(ctx: CanvasRenderingContext2D, phase: BattlePhase)
     ctx.fillText('▲ 적군 북부 진영 (이동 경로 미공개)', 96, 40);
     ctx.fillStyle = 'rgba(147, 197, 253, 0.85)';
     ctx.fillText(
-      '▼ 아군 남부 배치 구역 — [좌클릭 드래그] 부대 이동  |  [우클릭 드래그] 화살표 작전 그리기',
+      '▼ 아군 남부 배치 구역 — [좌클릭] 이동·드래그 일괄선택  |  [우클릭] 화살표  |  [Shift+우클릭] 시선  |  [휠] 줌인',
       28,
       PLAYER_DEPLOY_MIN_Y + 30,
     );
+    ctx.restore();
+  }
+}
+
+function drawTerrainZones(ctx: CanvasRenderingContext2D, terrains: TerrainZone[]): void {
+  for (const z of terrains) {
+    ctx.save();
+    if (z.kind === 'hill') {
+      // Warm elevated hill contours
+      for (const [scale, alpha] of [
+        [1.0, 0.14],
+        [0.72, 0.16],
+        [0.44, 0.2],
+      ]) {
+        ctx.fillStyle = `rgba(180, 146, 88, ${alpha})`;
+        ctx.strokeStyle = 'rgba(212, 168, 83, 0.35)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(z.x, z.y, z.rx * scale, z.ry * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(240, 202, 117, 0.78)';
+      ctx.font = 'bold 13px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`▲ ${z.label} (방어+15% · 돌격+20%)`, z.x, z.y + 4);
+    } else {
+      // Woodland forest canopy
+      ctx.fillStyle = 'rgba(34, 84, 48, 0.28)';
+      ctx.strokeStyle = 'rgba(74, 148, 92, 0.42)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(z.x, z.y, z.rx, z.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Stylized tree canopy circles inside forest
+      ctx.fillStyle = 'rgba(46, 108, 62, 0.45)';
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2;
+        const r = 0.45 + (i % 3) * 0.18;
+        const tx = z.x + Math.cos(ang) * z.rx * r;
+        const ty = z.y + Math.sin(ang) * z.ry * r;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 14 + (i % 4) * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(134, 239, 172, 0.8)';
+      ctx.font = 'bold 13px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`♣ ${z.label} (보병 방어+12% · 기병 둔화)`, z.x, z.y + 4);
+    }
     ctx.restore();
   }
 }
@@ -168,6 +237,7 @@ function drawArrowPath(
   start: Vec2,
   waypoints: Vec2[],
   order: SquadOrder,
+  unitType: UnitType,
   isSelected: boolean,
   isBattle: boolean,
 ): void {
@@ -207,11 +277,18 @@ function drawArrowPath(
   ctx.fill();
 
   if (!isBattle) {
+    const delay = order.startDelay ?? 0;
+    const eta = estimatePathEtaSeconds(start, waypoints, unitType, delay);
+    const delayText = delay > 0 ? ` (+${delay}초 대기)` : '';
+    const postBadge = order.postPathMode === 'hold' ? '■ 대기' : '⚔ 교전';
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(15, 12, 9, 0.9)';
+    const label = `약 ${eta}초${delayText} · ${postBadge}`;
+    ctx.strokeText(label, tip.x, tip.y - 18);
     ctx.fillStyle = '#f5ecd7';
-    const badge = order.postPathMode === 'hold' ? '■ 대기' : '⚔ 교전';
-    ctx.fillText(badge, tip.x, tip.y - 16);
+    ctx.fillText(label, tip.x, tip.y - 18);
   }
   ctx.restore();
 }
@@ -448,14 +525,33 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     phase,
     prepPlayerSquads,
     prepEnemySquads,
+    terrains,
     battleState,
-    selectedSquadId,
+    selectedSquadIds,
     activeDragPath,
     activeDragSquadId,
+    marqueeBox,
+    camera,
     soldierManager,
   } = opts;
 
+  const selectedSet = new Set(selectedSquadIds);
+
+  ctx.save();
+  // Apply camera zoom/pan + cavalry charge screen shake
+  const shakeX =
+    soldierManager.shakeIntensity > 0.2
+      ? Math.sin(soldierManager.time * 55) * soldierManager.shakeIntensity
+      : 0;
+  const shakeY =
+    soldierManager.shakeIntensity > 0.2
+      ? Math.cos(soldierManager.time * 47) * soldierManager.shakeIntensity
+      : 0;
+  ctx.scale(camera.zoom, camera.zoom);
+  ctx.translate(-camera.panX + shakeX / camera.zoom, -camera.panY + shakeY / camera.zoom);
+
   drawWarMapBackground(ctx, phase);
+  drawTerrainZones(ctx, terrains);
 
   const units: DrawableUnit[] =
     phase === 'prep' || !battleState
@@ -464,7 +560,7 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
 
   // 1. Directional vision / front-arc cones
   for (const u of units) {
-    drawFacingCone(ctx, u, phase === 'prep' && u.id === selectedSquadId);
+    drawFacingCone(ctx, u, phase === 'prep' && selectedSet.has(u.id));
   }
 
   // 2. Player arrows
@@ -477,7 +573,15 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
       : phase === 'prep'
         ? u.order.waypoints
         : u.order.waypoints.slice(u.currentWaypointIndex);
-    drawArrowPath(ctx, u.position, waypoints, u.order, u.id === selectedSquadId, phase !== 'prep');
+    drawArrowPath(
+      ctx,
+      u.position,
+      waypoints,
+      u.order,
+      u.type,
+      selectedSet.has(u.id),
+      phase !== 'prep',
+    );
   }
 
   // 3. Fallen soldier marks (fast batched strokes)
@@ -525,7 +629,7 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     }
   }
 
-  // 5. Dust & steel clash sparks
+  // 5. Dust, shockwaves & steel clash sparks
   for (const p of soldierManager.particles) {
     const alpha = Math.max(0, 1 - p.life / p.maxLife);
     ctx.save();
@@ -533,7 +637,12 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
     if (p.kind === 'spark') {
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.size || 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.kind === 'shock') {
+      ctx.fillStyle = 'rgba(214, 188, 145, 0.52)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size + p.life * 16, 0, Math.PI * 2);
       ctx.fill();
     } else {
       ctx.fillStyle = 'rgba(214, 196, 165, 0.45)';
@@ -546,10 +655,26 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
 
   // 6. Floating squad banners
   for (const u of units) {
-    drawSquadBanner(ctx, u, phase === 'prep' && u.id === selectedSquadId);
+    drawSquadBanner(ctx, u, phase === 'prep' && selectedSet.has(u.id));
   }
 
-  // 7. Floating tactical event notifications
+  // 7. Box Marquee multi-select rectangle during prep
+  if (phase === 'prep' && marqueeBox) {
+    const x = Math.min(marqueeBox.start.x, marqueeBox.end.x);
+    const y = Math.min(marqueeBox.start.y, marqueeBox.end.y);
+    const w = Math.abs(marqueeBox.end.x - marqueeBox.start.x);
+    const h = Math.abs(marqueeBox.end.y - marqueeBox.start.y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(212, 168, 83, 0.16)';
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2 / camera.zoom;
+    ctx.setLineDash([8 / camera.zoom, 5 / camera.zoom]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+
+  // 8. Floating tactical event notifications
   if (phase !== 'prep' && battleState) {
     const squadById = new Map(battleState.squads.map((s) => [s.id, s]));
     const recentEvents = battleState.events.filter((ev) => battleState.elapsed - ev.time <= 2.4);
@@ -557,17 +682,18 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
       const age = battleState.elapsed - ev.time;
       const alpha = Math.max(0, 1 - age / 2.4);
       const lift = age * 22;
+      const arcDetail = ev.detail?.split(':')[0];
 
       let label = '';
       let color = '#f8fafc';
       if (ev.type === 'charge') {
-        if (ev.detail === 'rear') {
+        if (arcDetail === 'rear') {
           label = '후면 돌격!';
           color = '#fb923c';
-        } else if (ev.detail === 'flank') {
+        } else if (arcDetail === 'flank') {
           label = '측면 돌격!';
           color = '#fbbf24';
-        } else if (ev.detail === 'braced_recoil') {
+        } else if (arcDetail === 'braced_recoil') {
           label = '정면 돌격 저지!';
           color = '#93c5fd';
         } else {
@@ -614,4 +740,6 @@ export function renderBattlefield(ctx: CanvasRenderingContext2D, opts: RenderOpt
       ctx.restore();
     }
   }
+
+  ctx.restore();
 }
