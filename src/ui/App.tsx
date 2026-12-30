@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ARENA_WIDTH, UNIT_STATS } from '../engine/constants';
-import { BattleSummary, SquadSetup, UnitType } from '../engine/types';
+import { BattleSummary, SquadSetup, TerrainZone, UnitType } from '../engine/types';
 import {
   applyBattleSettlement,
   recruitSquad,
@@ -38,6 +38,12 @@ type AppScreen =
       enemySquads: SquadSetup[];
     };
 
+const SKIRMISH_TERRAINS: TerrainZone[] = [
+  { id: 'sk-h1', kind: 'hill', x: 800, y: 460, rx: 200, ry: 105, label: '중앙 고지' },
+  { id: 'sk-f1', kind: 'forest', x: 300, y: 490, rx: 155, ry: 110, label: '서쪽 숲' },
+  { id: 'sk-f2', kind: 'forest', x: 1300, y: 490, rx: 155, ry: 110, label: '동쪽 숲' },
+];
+
 // Vertical 1600x960 battlefield: Player Bottom (y=790, facing North -PI/2), Enemy Top (facing South +PI/2)
 function buildCampaignDeploy(campaign: CampaignState, stage: CampaignStage) {
   const count = campaign.roster.length;
@@ -54,6 +60,7 @@ function buildCampaignDeploy(campaign: CampaignState, stage: CampaignStage) {
     troops: sq.troops,
     maxTroops: sq.maxTroops,
     level: sq.level,
+    traits: sq.traits ?? [],
     order: {
       waypoints: [],
       pathMode: sq.type === 'cavalry' ? 'follow_path' : 'engage_on_sight',
@@ -192,6 +199,7 @@ export function App() {
         title={screen.stage.title}
         initialPlayerSquads={screen.playerSquads}
         initialEnemySquads={screen.enemySquads}
+        terrains={screen.stage.terrains}
         mode="campaign"
         settlementReport={settlementReport}
         onBattleFinished={handleCampaignBattleFinished}
@@ -225,13 +233,14 @@ export function App() {
       title="자유 전투 (스커미시)"
       initialPlayerSquads={screen.playerSquads}
       initialEnemySquads={screen.enemySquads}
+      terrains={SKIRMISH_TERRAINS}
       mode="skirmish"
       settlementReport={null}
       onBattleFinished={() => {}}
-      onRematch={() =>
+      onRematchWithPlan={(savedPlayerSquads) =>
         setScreen((prev) =>
           prev.kind === 'skirmish_battle'
-            ? { ...prev, battleKey: Date.now() }
+            ? { ...prev, battleKey: Date.now(), playerSquads: savedPlayerSquads }
             : prev,
         )
       }

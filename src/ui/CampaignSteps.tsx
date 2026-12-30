@@ -4,6 +4,7 @@ import { UnitType } from '../engine/types';
 import {
   MAX_ROSTER_SIZE,
   MAX_SQUAD_LEVEL,
+  TRAIT_INFO,
   XP_PER_LEVEL,
   getReplenishCost,
   isCampaignBankrupt,
@@ -145,12 +146,17 @@ export function RosterStep({
               return (
                 <div key={sq.id} className="item-row">
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, flexWrap: 'wrap' }}>
                       <span style={{ color: 'var(--gold-bright)', fontSize: '1.1rem' }}>
                         {SHAPE_ICON[sq.type]}
                       </span>
                       <span>{sq.name}</span>
                       <span className="badge">Lv.{sq.level}</span>
+                      {(sq.traits ?? []).map((t) => (
+                        <span key={t} className="badge cleared" title={TRAIT_INFO[t].desc}>
+                          ✦ {TRAIT_INFO[t].label}
+                        </span>
+                      ))}
                     </div>
                     <div className="subtext" style={{ marginTop: 4 }}>
                       병력 {sq.troops}/{sq.maxTroops}명 · 누적 처치 {sq.totalKills} ·{' '}
