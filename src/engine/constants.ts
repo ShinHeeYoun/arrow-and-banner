@@ -101,7 +101,7 @@ export const MORALE_CONFIG = {
   maxRallies: 2,
   shatterTroopRatio: 0.25,
   armyLossesThreshold: 0.25, // <= 25% active power remaining triggers Army Losses
-  armyLossesPenalty: 35,
+  armyLossesPenalty: 65,
   flankPenalty: 18,
   rearPenalty: 34,
   nearbyRoutRadius: 180,
