@@ -96,7 +96,7 @@ describe('Total War morale, AI, and deterministic simulation', () => {
     // Far from enemy (800px > 140px), morale recovers until rally
     for (let i = 0; i < 40; i++) {
       updateMorale(state, 0.2);
-      if (p1.moraleState === 'steady') break;
+      if ((p1.moraleState as string) === 'steady') break;
     }
     expect(p1.moraleState).toBe('steady');
     expect(p1.rallyCount).toBe(1);
