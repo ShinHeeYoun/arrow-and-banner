@@ -78,8 +78,10 @@ export function resolveCombatTick(state: BattleState, dt: number, rng: () => num
     if (isCharging) {
       attacker.chargeCooldown = 6.0;
       attacker.lastChargeImpactTime = state.elapsed;
+      const defenderSpeed = Math.hypot(defender.velocity.x, defender.velocity.y);
+      const isBraced = !defender.isMoving && defenderSpeed < 5;
       const bracedAntiCharge =
-        dStats.antiChargeFront && arc === 'front' && !defender.isMoving && attacker.type === 'cavalry';
+        dStats.antiChargeFront && arc === 'front' && isBraced && attacker.type === 'cavalry';
 
       if (bracedAntiCharge) {
         // Braced heavy infantry negates frontal cavalry charge and reflects recoil damage

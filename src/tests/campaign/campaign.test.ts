@@ -175,5 +175,15 @@ describe('mercenary campaign roster, permadeath, veterancy, and economy', () => 
     saveCampaign({ ...recovered, gold: 777 }, mockStorage);
     const reloaded = loadCampaign(mockStorage);
     expect(reloaded.gold).toBe(777);
+
+    // Missing battlesFought/victories or malformed roster entries must also fall back safely
+    mockStorage.setItem(
+      'arrow_banner_campaign_v1',
+      JSON.stringify({ gold: 100, roster: [null, { id: 'x', type: 'unknown_type' }], clearedStageIds: [], nextSquadSeq: 2 }),
+    );
+    const sanitized = loadCampaign(mockStorage);
+    expect(sanitized.roster.length).toBe(3);
+    expect(sanitized.battlesFought).toBe(0);
+    expect(sanitized.victories).toBe(0);
   });
 });

@@ -8,6 +8,10 @@ export function canMutateOrders(phase: BattlePhase): boolean {
   return phase === 'prep';
 }
 
+export function hasExceededDragThreshold(downPt: Vec2, currentPt: Vec2, minDrag = 14): boolean {
+  return Math.hypot(currentPt.x - downPt.x, currentPt.y - downPt.y) >= minDrag;
+}
+
 export function clampToDeployZone(pos: Vec2, radius: number): Vec2 {
   return {
     x: Math.max(radius, Math.min(PLAYER_DEPLOY_MAX_X - radius, pos.x)),

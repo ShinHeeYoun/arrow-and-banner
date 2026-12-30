@@ -4,6 +4,7 @@ import {
   PLAYER_DEPLOY_MAX_X,
   canMutateOrders,
   clampToDeployZone,
+  hasExceededDragThreshold,
   hitTestSquad,
   simplifyWaypoints,
 } from '../../renderer/inputHelpers';
@@ -54,5 +55,12 @@ describe('renderer input helpers', () => {
     ];
     expect(hitTestSquad({ x: 110, y: 105 }, squads)).toBe('a');
     expect(hitTestSquad({ x: 300, y: 300 }, squads)).toBeNull();
+  });
+
+  it('requires real pointer drag distance from pointer-down before creating arrow', () => {
+    // Clicking near squad edge without dragging must not pass threshold
+    expect(hasExceededDragThreshold({ x: 124, y: 100 }, { x: 125, y: 101 })).toBe(false);
+    // Dragging >= 14px from pointer-down passes threshold
+    expect(hasExceededDragThreshold({ x: 124, y: 100 }, { x: 145, y: 100 })).toBe(true);
   });
 });

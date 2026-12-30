@@ -5,6 +5,7 @@ import {
   canMutateOrders,
   clampToArena,
   clampToDeployZone,
+  hasExceededDragThreshold,
   hitTestSquad,
   simplifyWaypoints,
 } from './inputHelpers';
@@ -37,6 +38,8 @@ export function attachCanvasInput(
 ): () => void {
   let draggingSquadId: string | null = null;
   let dragAction: 'arrow' | 'move' | null = null;
+  let pointerDownPt: Vec2 | null = null;
+  let hasDraggedArrow = false;
   let rawPath: Vec2[] = [];
 
   const onPointerDown = (e: PointerEvent) => {
@@ -52,13 +55,14 @@ export function attachCanvasInput(
     if (!hitId) return;
 
     draggingSquadId = hitId;
+    pointerDownPt = pt;
+    hasDraggedArrow = false;
     dragAction = e.shiftKey || cb.getToolMode() === 'move' ? 'move' : 'arrow';
     canvas.setPointerCapture(e.pointerId);
 
     if (dragAction === 'arrow') {
       const squad = cb.getPlayerSquads().find((s) => s.id === hitId);
-      rawPath = squad ? [{ ...squad.position }, pt] : [pt];
-      cb.onDragPreview(hitId, rawPath);
+      rawPath = squad ? [{ ...squad.position }] : [];
     }
   };
 
@@ -72,6 +76,10 @@ export function attachCanvasInput(
       const radius = UNIT_STATS[squad.type].radius;
       cb.onMoveSquad(draggingSquadId, clampToDeployZone(pt, radius));
     } else if (dragAction === 'arrow') {
+      if (!hasDraggedArrow) {
+        if (!pointerDownPt || !hasExceededDragThreshold(pointerDownPt, pt)) return;
+        hasDraggedArrow = true;
+      }
       const clamped = clampToArena(pt, 16);
       const prev = rawPath[rawPath.length - 1];
       if (!prev || Math.hypot(clamped.x - prev.x, clamped.y - prev.y) >= 8) {
@@ -83,7 +91,7 @@ export function attachCanvasInput(
 
   const finishDrag = (e: PointerEvent) => {
     if (!draggingSquadId) return;
-    if (dragAction === 'arrow' && canMutateOrders(cb.getPhase())) {
+    if (dragAction === 'arrow' && hasDraggedArrow && canMutateOrders(cb.getPhase())) {
       const simplified = simplifyWaypoints(rawPath);
       if (simplified.length > 0) {
         cb.onSetWaypoints(draggingSquadId, simplified);
@@ -95,6 +103,8 @@ export function attachCanvasInput(
     }
     draggingSquadId = null;
     dragAction = null;
+    pointerDownPt = null;
+    hasDraggedArrow = false;
     rawPath = [];
   };
 

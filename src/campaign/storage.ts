@@ -1,5 +1,6 @@
+import { UNIT_STATS } from '../engine/constants';
 import { createInitialCampaign } from './roster';
-import { CampaignState, StorageLike } from './types';
+import { CampaignState, MercenarySquad, StorageLike } from './types';
 
 export const CAMPAIGN_STORAGE_KEY = 'arrow_banner_campaign_v1';
 
@@ -14,14 +15,41 @@ function getDefaultStorage(): StorageLike | null {
   return null;
 }
 
+function isFiniteNonNeg(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
+function isValidSquad(item: unknown): item is MercenarySquad {
+  if (!item || typeof item !== 'object') return false;
+  const s = item as Record<string, unknown>;
+  return (
+    typeof s.id === 'string' &&
+    typeof s.name === 'string' &&
+    typeof s.type === 'string' &&
+    s.type in UNIT_STATS &&
+    isFiniteNonNeg(s.troops) &&
+    isFiniteNonNeg(s.maxTroops) &&
+    s.maxTroops > 0 &&
+    isFiniteNonNeg(s.level) &&
+    s.level >= 1 &&
+    isFiniteNonNeg(s.xp) &&
+    isFiniteNonNeg(s.totalKills) &&
+    isFiniteNonNeg(s.battlesSurvived)
+  );
+}
+
 function isValidCampaign(data: unknown): data is CampaignState {
   if (!data || typeof data !== 'object') return false;
   const obj = data as Record<string, unknown>;
   return (
-    typeof obj.gold === 'number' &&
-    Array.isArray(obj.roster) &&
+    isFiniteNonNeg(obj.gold) &&
+    isFiniteNonNeg(obj.nextSquadSeq) &&
+    isFiniteNonNeg(obj.battlesFought) &&
+    isFiniteNonNeg(obj.victories) &&
     Array.isArray(obj.clearedStageIds) &&
-    typeof obj.nextSquadSeq === 'number'
+    obj.clearedStageIds.every((id) => typeof id === 'string') &&
+    Array.isArray(obj.roster) &&
+    obj.roster.every(isValidSquad)
   );
 }
 

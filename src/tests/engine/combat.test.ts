@@ -123,6 +123,24 @@ describe('directional combat & cavalry charge', () => {
     expect(cavRear.damageDealt).toBeGreaterThan(cavFront.damageDealt * 1.5);
     expect(cavFront.totalHp).toBeLessThan(cavRear.totalHp);
   });
+
+  it('does NOT trigger braced anti-charge when heavy infantry is actively moving on contact', () => {
+    const cav = makeSquad('c1', 'player', 'cavalry', 140, 100, {
+      engagedTargetId: 'h1',
+      velocity: { x: -105, y: 0 },
+    });
+    // Heavy infantry was marching forward (non-zero approach velocity even if isMoving was cleared on contact)
+    const movingHeavy = makeSquad('h1', 'enemy', 'heavy_infantry', 100, 100, {
+      facing: 0,
+      isMoving: false,
+      velocity: { x: 40, y: 0 },
+    });
+    const battle = makeBattle([cav, movingHeavy], 11);
+    resolveCombatTick(battle, 0.5, battle.rng);
+
+    expect(movingHeavy.chargeShockThisTick).toBeGreaterThan(0);
+    expect(battle.events.some((e) => e.detail === 'braced_recoil')).toBe(false);
+  });
 });
 
 describe('fatigue system', () => {
