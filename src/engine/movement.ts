@@ -126,9 +126,13 @@ export function stepMovement(state: BattleState, dt: number): void {
         (a, b) => distance(squad.position, a.position) - distance(squad.position, b.position),
       );
       const primary = engagedEnemies[0];
+      const wasAlreadyEngaged = squad.engagedTargetId !== null;
       squad.engagedTargetId = primary.id;
       squad.isMoving = false;
-      squad.velocity = { x: 0, y: 0 };
+      // Preserve approach velocity on the initial contact tick so combat can resolve charge impact
+      if (wasAlreadyEngaged) {
+        squad.velocity = { x: 0, y: 0 };
+      }
       // Slowly turn toward primary enemy if not overwhelmed (1 enemy)
       if (engagedEnemies.length === 1) {
         const targetAngle = angleTo(squad.position, primary.position);
